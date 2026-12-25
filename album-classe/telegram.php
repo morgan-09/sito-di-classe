@@ -1,0 +1,378 @@
+<?php
+if (!defined('ABSPATH')) exit;
+
+/* ---------- Collegamento con Telegram ---------- */
+
+function sc_tg($metodo, $dati = array(), $attesa = 6) {
+    $token = get_option('sc_tg_token', '');
+    if ($token === '') return null;
+    $x = wp_remote_post('https://api.telegram.org/bot' . $token . '/' . $metodo, array('timeout' => $attesa, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode((object) $dati)));
+    if (is_wp_error($x)) return null;
+    $d = json_decode(wp_remote_retrieve_body($x), true);
+    return is_array($d) ? $d : null;
+}
+
+/* Emoji salvate come codice: vanno bene anche nei database che non le supportano */
+function sc_cod_emoji($t) { return wp_encode_emoji((string) $t); }
+function sc_dec_emoji($t) { return preg_replace_callback('/&#x([0-9a-f]{4,6});/i', function ($m) { return mb_chr(hexdec($m[1]), 'UTF-8'); }, (string) $t); }
+
+function sc_tg_manda($chat, $testo) {
+    return sc_tg('sendMessage', array('chat_id' => $chat, 'text' => $testo, 'link_preview_options' => array('is_disabled' => true)));
+}
+
+function sc_tg_pronto() { return get_option('sc_tg_token', '') !== '' && get_option('sc_tg_bot', '') !== '' && get_option('sc_tg_gruppo', '') !== ''; }
+
+/* Legge i messaggi arrivati al bot: codici di accesso e gruppi in cui e stato aggiunto */
+function sc_tg_leggi() {
+    if (get_transient('sc_tg_occupato')) return true;
+    set_transient('sc_tg_occupato', 1, 15);
+    $r = sc_tg('getUpdates', array('offset' => (int) get_option('sc_tg_offset', 0), 'timeout' => 0, 'allowed_updates' => array('message', 'my_chat_member')));
+    if ($r && !empty($r['ok'])) foreach ($r['result'] as $u) {
+        update_option('sc_tg_offset', (int) $u['update_id'] + 1, false);
+        $m = isset($u['message']) ? $u['message'] : (isset($u['my_chat_member']) ? $u['my_chat_member'] : null);
+        if (!$m || empty($m['chat'])) continue;
+        $c = $m['chat'];
+        if ($c['type'] === 'group' || $c['type'] === 'supergroup') {
+            $g = (array) get_option('sc_tg_gruppi', array());
+            $g[(string) $c['id']] = sc_cod_emoji(sanitize_text_field($c['title']));
+            if (isset($m['migrate_to_chat_id'])) {
+                $nuovo = (string) $m['migrate_to_chat_id'];
+                unset($g[(string) $c['id']]);
+                $g[$nuovo] = sc_cod_emoji(sanitize_text_field($c['title']));
+                if (get_option('sc_tg_gruppo') === (string) $c['id']) update_option('sc_tg_gruppo', $nuovo);
+            }
+            update_option('sc_tg_gruppi', $g, false);
+        } elseif ($c['type'] === 'private' && isset($m['text']) && preg_match('~^/start ([a-f0-9]{32})$~', $m['text'], $x) && get_transient('sc_cod_' . $x[1]) === 'attesa') {
+            $f = $m['from'];
+            set_transient('sc_cod_' . $x[1], array('id' => (string) $f['id'], 'nome' => sc_cod_emoji(trim($f['first_name'] . ' ' . (isset($f['last_name']) ? $f['last_name'] : '')))), 300);
+        }
+    }
+    delete_transient('sc_tg_occupato');
+    return $r && !empty($r['ok']);
+}
+
+function sc_tg_nel_gruppo($id) {
+    $r = sc_tg('getChatMember', array('chat_id' => get_option('sc_tg_gruppo'), 'user_id' => (int) $id));
+    if (!$r || empty($r['ok'])) return false;
+    $s = $r['result']['status'];
+    return in_array($s, array('creator', 'administrator', 'member'), true) || ($s === 'restricted' && !empty($r['result']['is_member']));
+}
+
+/* ---------- Chi puo vedere e commentare ---------- */
+
+function sc_membro() {
+    $u = wp_get_current_user();
+    return $u->exists() && (current_user_can('manage_options') || strpos($u->user_login, 'tg_') === 0);
+}
+function sc_privato() { return sc_tg_pronto() && get_option('sc_privato', '1') === '1'; }
+function sc_chiuso() { return sc_privato() && !sc_membro(); }
+
+add_filter('auth_cookie_expiration', function ($s, $id) { $u = get_userdata($id); return $u && strpos($u->user_login, 'tg_') === 0 ? 60 * DAY_IN_SECONDS : $s; }, 10, 2);
+add_filter('show_admin_bar', function ($m) { $u = wp_get_current_user(); return strpos((string) $u->user_login, 'tg_') === 0 ? false : $m; });
+add_action('admin_init', function () {
+    $u = wp_get_current_user();
+    if (!wp_doing_ajax() && strpos((string) $u->user_login, 'tg_') === 0) { wp_safe_redirect(home_url('/')); exit; }
+});
+
+/* ---------- Accesso: il codice nasce nel browser e viene confermato dal bot ---------- */
+
+function sc_codice_login() {
+    if (!sc_tg_pronto()) wp_send_json_error();
+    $cod = bin2hex(random_bytes(16));
+    set_transient('sc_cod_' . $cod, 'attesa', 600);
+    setcookie('sc_accesso', $cod, array('expires' => time() + 600, 'path' => COOKIEPATH ? COOKIEPATH : '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax'));
+    wp_send_json_success('https://t.me/' . get_option('sc_tg_bot') . '?start=' . $cod);
+}
+add_action('wp_ajax_nopriv_sc_codice', 'sc_codice_login');
+add_action('wp_ajax_sc_codice', 'sc_codice_login');
+
+function sc_verifica_login() {
+    $cod = isset($_COOKIE['sc_accesso']) && is_string($_COOKIE['sc_accesso']) ? $_COOKIE['sc_accesso'] : '';
+    if (!preg_match('/^[a-f0-9]{32}$/', $cod)) wp_send_json_error('scaduto');
+    $s = get_transient('sc_cod_' . $cod);
+    if ($s === 'attesa') { sc_tg_leggi(); wp_cache_delete('sc_cod_' . $cod, 'transient'); $s = get_transient('sc_cod_' . $cod); }
+    if ($s === false) wp_send_json_error('scaduto');
+    if (!is_array($s)) wp_send_json_success('attesa');
+    delete_transient('sc_cod_' . $cod);
+    if (!sc_tg_nel_gruppo($s['id'])) {
+        sc_tg_manda($s['id'], 'Non ti trovo nel gruppo della classe: chiedi a chi lo gestisce di aggiungerti, poi riprova dal sito.');
+        wp_send_json_error('fuori');
+    }
+    if (current_user_can('manage_options')) $id = get_current_user_id();
+    else {
+        $login = 'tg_' . $s['id'];
+        $nome = sc_cod_emoji(mb_substr(sanitize_text_field(sc_dec_emoji($s['nome'])), 0, 40));
+        $u = get_user_by('login', $login);
+        if ($u) { $id = $u->ID; wp_update_user(array('ID' => $id, 'display_name' => $nome)); }
+        else $id = wp_insert_user(array('user_login' => $login, 'user_pass' => wp_generate_password(40), 'user_nicename' => 'compagno-' . wp_generate_password(8, false), 'nickname' => $nome, 'display_name' => $nome, 'role' => 'subscriber'));
+        if (is_wp_error($id)) wp_send_json_error('errore');
+        wp_set_auth_cookie($id, true, is_ssl());
+    }
+    update_user_meta($id, 'sc_tg_chat', $s['id']);
+    sc_tg_manda($s['id'], 'Accesso riuscito: torna al sito. Ti avviserò qui quando qualcuno risponde ai tuoi commenti o scrive sotto le stesse foto.');
+    wp_send_json_success('ok');
+}
+add_action('wp_ajax_nopriv_sc_verifica', 'sc_verifica_login');
+add_action('wp_ajax_sc_verifica', 'sc_verifica_login');
+
+function sc_riquadro_accesso($testo) {
+    return '<div class="sc-accesso" data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '"><p>' . esc_html($testo) . '</p><button type="button" class="sc-entra">Accedi con Telegram</button><p class="sc-esito" role="status"></p></div>' . sc_script_accesso();
+}
+
+function sc_script_accesso() {
+    static $gia = false;
+    if ($gia) return '';
+    $gia = true;
+    return <<<'HTML'
+<script>
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.sc-entra');if(!b)return;
+var x=b.closest('.sc-accesso'),st=x.querySelector('.sc-esito'),inizio=Date.now(),occupato=false;b.disabled=true;
+function api(a){var f=new FormData();f.append('action',a);return fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()})}
+function fine(t){clearInterval(timer);st.textContent=t;b.disabled=false;b.hidden=false}
+var timer,m={scaduto:'Tempo scaduto: riprova.',fuori:'Non risulti nel gruppo Telegram della classe.',errore:'Qualcosa non ha funzionato: riprova.'};
+api('sc_codice').then(function(r){if(!r.success)throw 0;b.hidden=true;st.textContent='';
+var a=document.createElement('a');a.href=r.data;a.target='_blank';a.rel='noopener';a.className='sc-tasto';a.textContent='Apri Telegram';
+var s=document.createElement('span');s.textContent='Tocca Avvia nella chat del bot, poi torna qui: entri da solo.';s.style.cssText='display:block;margin-top:14px';st.append(a,s);
+function prova(){if(occupato||document.hidden)return;if(Date.now()-inizio>540000){fine(m.scaduto);return}occupato=true;
+api('sc_verifica').then(function(r){if(!r.success)fine(m[r.data]||m.errore);else if(r.data==='ok'){clearInterval(timer);st.textContent='Accesso riuscito…';location.reload()}}).catch(function(){}).then(function(){occupato=false})}
+timer=setInterval(prova,2500);document.addEventListener('visibilitychange',prova)}).catch(function(){fine(m.errore)})});
+</script>
+HTML;
+}
+
+/* ---------- Commenti e "mi piace" ---------- */
+
+function sc_tab($t) { global $wpdb; return $wpdb->prefix . 'sc_' . $t; }
+
+add_action('init', function () {
+    if (get_option('sc_db') === '2') return;
+    global $wpdb;
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    $c = $wpdb->get_charset_collate();
+    dbDelta('CREATE TABLE ' . sc_tab('commenti') . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  foto varchar(190) NOT NULL,
+  utente bigint(20) unsigned NOT NULL,
+  risposta_a bigint(20) unsigned NOT NULL DEFAULT 0,
+  testo text NOT NULL,
+  creato datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY foto (foto)
+) $c;");
+    dbDelta('CREATE TABLE ' . sc_tab('piace') . " (
+  foto varchar(190) NOT NULL,
+  utente bigint(20) unsigned NOT NULL,
+  tipo varchar(10) NOT NULL DEFAULT 'cuore',
+  PRIMARY KEY  (foto,utente)
+) $c;");
+    if ($wpdb->get_var('SHOW COLUMNS FROM ' . sc_tab('piace') . " LIKE 'tipo'")) update_option('sc_db', '2');
+});
+
+/* "cartella/file" valido, oppure errore */
+function sc_foto_richiesta() {
+    if (!sc_membro() || !check_ajax_referer('sc_foto', 'n', false)) wp_send_json_error('accesso', 403);
+    $f = isset($_POST['f']) && is_string($_POST['f']) ? wp_unslash($_POST['f']) : '';
+    $p = explode('/', $f, 2);
+    if (count($p) !== 2 || strlen($f) > 190 || !in_array($p[0], sc_album_elenco(), true) || !in_array($p[1], sc_album_foto($p[0]), true)) wp_send_json_error('foto', 400);
+    return $f;
+}
+
+function sc_reazioni() { return array('cuore' => array('❤️', 'Mi piace'), 'risata' => array('😂', 'Fa ridere'), 'sorpresa' => array('😮', 'Non ci credo'), 'nostalgia' => array('🥹', 'Che nostalgia'), 'fuoco' => array('🔥', 'Mitica')); }
+
+function sc_nome_utente($id) { $u = get_userdata($id); return $u ? sc_dec_emoji($u->display_name) : 'Ex utente'; }
+
+function sc_stato_foto($f) {
+    global $wpdb;
+    $io = get_current_user_id();
+    $c = array();
+    foreach ($wpdb->get_results($wpdb->prepare('SELECT * FROM ' . sc_tab('commenti') . ' WHERE foto=%s ORDER BY id', $f)) as $r)
+        $c[] = array('id' => (int) $r->id, 'nome' => sc_nome_utente($r->utente), 'padre' => (int) $r->risposta_a, 'testo' => sc_dec_emoji($r->testo), 'data' => get_date_from_gmt($r->creato, 'j/n/Y H:i'), 'mio' => (int) $r->utente === $io || current_user_can('manage_options'));
+    $chi = array();
+    $mia = '';
+    foreach ($wpdb->get_results($wpdb->prepare('SELECT utente, tipo FROM ' . sc_tab('piace') . ' WHERE foto=%s', $f)) as $r) {
+        $chi[$r->tipo][] = sc_nome_utente($r->utente);
+        if ((int) $r->utente === $io) $mia = $r->tipo;
+    }
+    return array('commenti' => $c, 'reazioni' => (object) $chi, 'mia' => $mia);
+}
+
+add_action('wp_ajax_sc_stato', function () { wp_send_json_success(sc_stato_foto(sc_foto_richiesta())); });
+
+add_action('wp_ajax_sc_piace', function () {
+    global $wpdb;
+    $f = sc_foto_richiesta();
+    $t = isset($_POST['t']) && is_string($_POST['t']) ? $_POST['t'] : 'cuore';
+    if (!isset(sc_reazioni()[$t])) wp_send_json_error('reazione', 400);
+    $d = array('foto' => $f, 'utente' => get_current_user_id());
+    /* Stessa reazione: la toglie. Un'altra: la sostituisce. */
+    if (!$wpdb->delete(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'))) $wpdb->replace(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'));
+    wp_send_json_success(sc_stato_foto($f));
+});
+
+add_action('wp_ajax_sc_elimina', function () {
+    global $wpdb;
+    $f = sc_foto_richiesta();
+    $id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
+    $r = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . sc_tab('commenti') . ' WHERE id=%d AND foto=%s', $id, $f));
+    if (!$r || ((int) $r->utente !== get_current_user_id() && !current_user_can('manage_options'))) wp_send_json_error('permesso', 403);
+    $wpdb->delete(sc_tab('commenti'), array('id' => $id), array('%d'));
+    $wpdb->update(sc_tab('commenti'), array('risposta_a' => (int) $r->risposta_a), array('risposta_a' => $id), array('%d'), array('%d'));
+    wp_send_json_success(sc_stato_foto($f));
+});
+
+add_action('wp_ajax_sc_commenta', function () {
+    global $wpdb;
+    $f = sc_foto_richiesta();
+    $io = get_current_user_id();
+    $testo = mb_substr(trim(sanitize_textarea_field(isset($_POST['testo']) && is_string($_POST['testo']) ? wp_unslash($_POST['testo']) : '')), 0, 1000);
+    if ($testo === '') wp_send_json_error('vuoto', 400);
+    if (get_transient('sc_freno_' . $io)) wp_send_json_error('piano', 429);
+    set_transient('sc_freno_' . $io, 1, 3);
+    $padre = isset($_POST['padre']) ? (int) $_POST['padre'] : 0;
+    $pr = $padre ? $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . sc_tab('commenti') . ' WHERE id=%d AND foto=%s', $padre, $f)) : null;
+    $radice = $pr ? ((int) $pr->risposta_a ? (int) $pr->risposta_a : (int) $pr->id) : 0;
+    if (!$wpdb->insert(sc_tab('commenti'), array('foto' => $f, 'utente' => $io, 'risposta_a' => $radice, 'testo' => sc_cod_emoji($testo), 'creato' => current_time('mysql', true)), array('%s', '%d', '%d', '%s', '%s'))) wp_send_json_error('errore', 500);
+
+    /* Chi avvisare: chi ha gia commentato la foto, piu gli amministratori collegati */
+    $ids = array_map('intval', $wpdb->get_col($wpdb->prepare('SELECT DISTINCT utente FROM ' . sc_tab('commenti') . ' WHERE foto=%s', $f)));
+    $ids = array_unique(array_merge($ids, array_map('intval', get_users(array('role' => 'administrator', 'fields' => 'ID')))));
+    $mia = (string) get_user_meta($io, 'sc_tg_chat', true);
+    $chat = array();
+    foreach ($ids as $id) {
+        if ($id === $io) continue;
+        $k = (string) get_user_meta($id, 'sc_tg_chat', true);
+        if ($k !== '' && $k !== $mia) $chat[$k] = $pr && $id === (int) $pr->utente;
+    }
+    $risposta = wp_json_encode(array('success' => true, 'data' => sc_stato_foto($f)));
+    header('Content-Type: application/json; charset=utf-8');
+    echo $risposta;
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    $p = explode('/', $f, 2);
+    $nome = sc_nome_utente($io);
+    foreach ($chat as $k => $a_te)
+        sc_tg_manda($k, ($a_te ? "💬 $nome ha risposto al tuo commento su una foto di " : "💬 $nome ha commentato una foto di ") . sc_album_titolo($p[0]) . ":\n\n" . mb_substr($testo, 0, 300) . "\n\n" . sc_link_foto($f));
+    exit;
+});
+
+function sc_link_foto($f) {
+    $p = explode('/', $f, 2);
+    $pag = get_page_by_path('foto');
+    return add_query_arg(array('foto' => rawurlencode($p[0]), 'n' => rawurlencode($p[1])), $pag ? get_permalink($pag) : home_url('/foto/'));
+}
+
+/* Numero di commenti per ogni foto di un album */
+function sc_conteggi($cartella) {
+    global $wpdb;
+    $r = array();
+    foreach ($wpdb->get_results($wpdb->prepare('SELECT foto, COUNT(*) q FROM ' . sc_tab('commenti') . ' WHERE foto LIKE %s GROUP BY foto', $wpdb->esc_like($cartella . '/') . '%')) as $x) $r[$x->foto] = (int) $x->q;
+    return $r;
+}
+
+/* Riepilogo serale nel gruppo, solo se ci sono commenti nuovi */
+add_action('init', function () {
+    if (sc_tg_pronto() && !wp_next_scheduled('sc_riepilogo')) {
+        $t = new DateTime('today 20:00', wp_timezone());
+        if ($t->getTimestamp() <= time()) $t->modify('+1 day');
+        wp_schedule_event($t->getTimestamp(), 'daily', 'sc_riepilogo');
+    }
+});
+add_action('sc_riepilogo', function () {
+    global $wpdb;
+    if (!sc_tg_pronto() || get_option('sc_riassunto', '1') !== '1') return;
+    $da = (int) get_option('sc_ultimo', 0);
+    $r = $wpdb->get_results($wpdb->prepare('SELECT id, foto FROM ' . sc_tab('commenti') . ' WHERE id > %d AND creato > %s', $da, gmdate('Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS)));
+    if (!$r) return;
+    $a = array();
+    foreach ($r as $x) { $t = sc_album_titolo(strtok($x->foto, '/')); $a[$t] = (isset($a[$t]) ? $a[$t] : 0) + 1; $da = max($da, (int) $x->id); }
+    arsort($a);
+    $righe = '';
+    foreach ($a as $t => $q) $righe .= "\n• $t: $q";
+    $pag = get_page_by_path('foto');
+    $e = sc_tg_manda(get_option('sc_tg_gruppo'), "📸 Nuovi commenti sul sito della classe:\n" . $righe . "\n\n" . ($pag ? get_permalink($pag) : home_url('/')));
+    if ($e && !empty($e['ok'])) update_option('sc_ultimo', $da, false);
+});
+register_deactivation_hook(__DIR__ . '/album-classe.php', function () { wp_clear_scheduled_hook('sc_riepilogo'); });
+
+/* ---------- Impostazioni ---------- */
+
+function sc_tg_impostazioni() {
+    $azione = esc_url(admin_url('admin-post.php'));
+    $bot = get_option('sc_tg_bot', '');
+    $gr = (array) get_option('sc_tg_gruppi', array());
+    $sc = get_option('sc_tg_gruppo', '');
+    $e = isset($_GET['tg']) && is_string($_GET['tg']) ? $_GET['tg'] : '';
+    $msg = array('token' => 'Token non valido: ricopialo da BotFather.', 'rete' => 'Il sito non riesce a contattare Telegram. Dimmelo: useremo un\'altra strada.', 'ok' => 'Salvato.', 'prova' => 'Prova inviata: guarda la chat con il bot.', 'inviato' => 'Messaggio inviato nel gruppo.', 'nochat' => 'Prima collega le tue notifiche al punto 3.', 'testo' => 'Scrivi un messaggio (massimo 3500 caratteri).', 'errore' => 'Telegram ha rifiutato il messaggio: controlla che il bot sia ancora nel gruppo e possa scrivere.', 'vuoto' => 'Nessun gruppo trovato: scrivi nel gruppo /start@' . $bot . ' e poi riprova.'); ?>
+<hr><h2 id="sc-telegram">Telegram: accesso, commenti e notifiche</h2>
+<?php if (isset($msg[$e])) echo '<div class="notice inline notice-' . (in_array($e, array('ok', 'prova', 'inviato'), true) ? 'success' : 'error') . '"><p>' . esc_html($msg[$e]) . '</p></div>'; ?>
+<form method="post" action="<?php echo $azione; ?>"><input type="hidden" name="action" value="sc_tg_token"><?php wp_nonce_field('sc_tg'); ?>
+<p><strong>1. Bot</strong>: <?php echo $bot ? 'collegato a @' . esc_html($bot) : 'non collegato'; ?></p>
+<p><label for="sc_token">Token di BotFather</label><br><input type="password" id="sc_token" name="token" autocomplete="off" style="width:100%;max-width:420px;font-size:16px" placeholder="<?php echo $bot ? 'già salvato, scrivi solo per cambiarlo' : ''; ?>"></p>
+<?php submit_button('Collega il bot', 'secondary', 'collega', false); ?></form>
+<?php if ($bot) { ?>
+<form method="post" action="<?php echo $azione; ?>" style="margin-top:18px"><input type="hidden" name="action" value="sc_tg_cerca"><?php wp_nonce_field('sc_tg'); ?>
+<p><strong>2. Gruppo</strong>: <?php echo $sc !== '' ? esc_html(sc_dec_emoji(isset($gr[$sc]) ? $gr[$sc] : $sc)) : 'non scelto'; ?></p><?php submit_button('Cerca i gruppi del bot', 'secondary', 'cerca', false); ?></form>
+<form method="post" action="<?php echo $azione; ?>" style="margin-top:18px"><input type="hidden" name="action" value="sc_tg_scelte"><?php wp_nonce_field('sc_tg'); ?>
+<?php foreach ($gr as $id => $t) echo '<p><label><input type="radio" name="gruppo" value="' . esc_attr($id) . '"' . checked((string) $id, $sc, false) . '> ' . esc_html(sc_dec_emoji($t)) . '</label></p>'; ?>
+<p><label><input type="checkbox" name="privato" value="1" <?php checked(get_option('sc_privato', '1'), '1'); ?>> Album visibili solo a chi ha fatto l'accesso</label></p>
+<p><label><input type="checkbox" name="riassunto" value="1" <?php checked(get_option('sc_riassunto', '1'), '1'); ?>> Riepilogo dei nuovi commenti nel gruppo, la sera</label></p>
+<?php submit_button('Salva le scelte', 'primary', 'salva', false); ?></form>
+<?php if (sc_tg_pronto()) { echo '<h3>3. Le tue notifiche</h3>' . (get_user_meta(get_current_user_id(), 'sc_tg_chat', true) ? '<p>Collegate: ricevi un messaggio per ogni nuovo commento.</p>' : sc_riquadro_accesso('Collega il tuo Telegram per ricevere un messaggio a ogni commento.')); sc_tg_annuncio(); sc_protezione_impostazioni(); } }
+}
+
+function sc_tg_admin($azione, $f) {
+    add_action('admin_post_' . $azione, function () use ($f) {
+        if (!current_user_can('manage_options')) wp_die('Non consentito');
+        check_admin_referer('sc_tg');
+        wp_safe_redirect(admin_url('options-general.php?page=sito-di-classe&tg=' . $f() . '#sc-telegram'));
+        exit;
+    });
+}
+sc_tg_admin('sc_tg_token', function () {
+    $t = isset($_POST['token']) && is_string($_POST['token']) ? trim(wp_unslash($_POST['token'])) : '';
+    if (!preg_match('/^\d+:[\w-]{30,}$/', $t)) return 'token';
+    $prima = get_option('sc_tg_token', '');
+    update_option('sc_tg_token', $t, false);
+    $r = sc_tg('getMe');
+    if (!$r || empty($r['ok'])) { update_option('sc_tg_token', $prima, false); return $r ? 'token' : 'rete'; }
+    if (get_option('sc_tg_bot') !== $r['result']['username']) foreach (array('sc_tg_offset', 'sc_tg_gruppi', 'sc_tg_gruppo') as $o) delete_option($o);
+    update_option('sc_tg_bot', $r['result']['username']);
+    sc_tg('deleteWebhook');
+    return 'ok';
+});
+sc_tg_admin('sc_tg_cerca', function () {
+    if (!sc_tg_leggi()) return 'rete';
+    return get_option('sc_tg_gruppi') ? 'ok' : 'vuoto';
+});
+sc_tg_admin('sc_tg_scelte', function () {
+    $g = isset($_POST['gruppo']) && is_string($_POST['gruppo']) ? $_POST['gruppo'] : '';
+    if (isset(((array) get_option('sc_tg_gruppi', array()))[$g])) update_option('sc_tg_gruppo', $g);
+    update_option('sc_privato', isset($_POST['privato']) ? '1' : '0');
+    if (!isset($_POST['privato']) && get_option('sc_chiave', '') !== '') sc_togli_blocco();
+    update_option('sc_riassunto', isset($_POST['riassunto']) ? '1' : '0');
+    return 'ok';
+});
+
+/* ---------- Messaggio nel gruppo a nome del bot ---------- */
+
+function sc_tg_annuncio() {
+    $t = sc_dec_emoji(get_option('sc_annuncio', ''));
+    if ($t === '') $t = "Ragazzi, il sito della classe è tornato! 📸\n\nCi sono le foto delle gite, delle feste e dei concerti, i vecchi video e un guestbook da firmare.\n\nPer vedere le foto: toccate \"Accedi con Telegram\", poi \"Avvia\", e tornate sul sito. Potete anche commentarle.\n\nChi comincia?"; ?>
+<h3>4. Scrivi nel gruppo come bot</h3>
+<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_tg_annuncia"><?php wp_nonce_field('sc_tg'); ?>
+<p><label for="sc_annuncio">Messaggio</label> (sotto comparirà il pulsante "Apri il sito")</p>
+<textarea id="sc_annuncio" name="testo" rows="11" maxlength="3500" style="width:100%;max-width:640px;font-size:16px"><?php echo esc_textarea($t); ?></textarea>
+<p><button class="button button-secondary" name="dove" value="me">Prova: mandalo solo a me</button></p>
+<p><button class="button button-primary" name="dove" value="gruppo" onclick="return confirm('Lo mando a tutto il gruppo?')">Manda nel gruppo</button></p></form>
+<?php }
+
+sc_tg_admin('sc_tg_annuncia', function () {
+    $t = trim(sanitize_textarea_field(isset($_POST['testo']) && is_string($_POST['testo']) ? wp_unslash($_POST['testo']) : ''));
+    if ($t === '' || mb_strlen($t) > 3500) return 'testo';
+    update_option('sc_annuncio', sc_cod_emoji($t), false);
+    $gruppo = isset($_POST['dove']) && $_POST['dove'] === 'gruppo';
+    $chat = $gruppo ? get_option('sc_tg_gruppo', '') : (string) get_user_meta(get_current_user_id(), 'sc_tg_chat', true);
+    if ($chat === '') return 'nochat';
+    $r = sc_tg('sendMessage', array('chat_id' => $chat, 'text' => $t, 'reply_markup' => array('inline_keyboard' => array(array(array('text' => 'Apri il sito', 'url' => home_url('/')))))));
+    if (!$r) return 'rete';
+    return empty($r['ok']) ? 'errore' : ($gruppo ? 'inviato' : 'prova');
+});
