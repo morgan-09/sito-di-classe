@@ -177,7 +177,7 @@ function sc_foto_richiesta() {
     return $f;
 }
 
-function sc_reazioni() { return array('cuore' => array('❤️', 'Mi piace'), 'risata' => array('😂', 'Fa ridere'), 'sorpresa' => array('😮', 'Non ci credo'), 'nostalgia' => array('🥹', 'Che nostalgia'), 'fuoco' => array('🔥', 'Mitica')); }
+function sc_reazioni() { return array('cuore' => array('❤️', 'Mi piace'), 'risata' => array('😂', 'Fa ridere'), 'sorpresa' => array('😮', 'Non ci credo'), 'nostalgia' => array('🥹', 'Che nostalgia'), 'fuoco' => array('🔥', 'Mitica'), 'vomito' => array('🤮', 'Che schifo')); }
 
 function sc_nome_utente($id) { $u = get_userdata($id); return $u ? sc_dec_emoji($u->display_name) : 'Ex utente'; }
 
