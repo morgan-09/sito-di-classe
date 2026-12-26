@@ -164,3 +164,9 @@ body:has(.sc-guestbook) :is(#comments, .ct-comments, .ct-comments-container) { d
 .sc-piede { background: #10201B; padding: 28px 20px 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 26px; }
 .sc-piede a, body:has(.sc-home) #footer .sc-piede a { color: #F4F1E6 !important; font-size: 16px; padding: 8px 0; text-decoration: none; }
 .sc-piede a:hover, .sc-piede a[aria-current], body:has(.sc-home) #footer .sc-piede a:hover, body:has(.sc-home) #footer .sc-piede a[aria-current] { color: #F5D76E !important; }
+
+/* Privacy */
+.sc-home.sc-privacy .sc-sezione { max-width: 720px; }
+.sc-home.sc-privacy h2 { font-size: 1.5rem; margin: 34px 0 10px; }
+.sc-home.sc-privacy p { font-size: 1.05rem; line-height: 1.6; margin-bottom: 12px; }
+.sc-home.sc-privacy a { color: #F5D76E; }
