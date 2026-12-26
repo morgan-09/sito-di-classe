@@ -180,3 +180,6 @@ body:has(.sc-guestbook) :is(#comments, .ct-comments, .ct-comments-container) { d
 .sc-visore.sc-tastiera .sc-barra, .sc-visore.sc-tastiera .sc-chi, .sc-visore.sc-tastiera .sc-prec, .sc-visore.sc-tastiera .sc-succ, .sc-visore.sc-tastiera .sc-conta { display: none; }
 .sc-visore.sc-tastiera .sc-commenti { padding-bottom: 10px; }
 html:has(.sc-visore[open]) { overflow: hidden; }
+.sc-visore form { align-items: flex-end; }
+.sc-visore form button { min-height: 46px; }
+.sc-visore form button:disabled, .sc-home .sc-modulo button:disabled { background: #6F8A7E !important; color: #10201B !important; opacity: 1; }
