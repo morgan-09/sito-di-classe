@@ -28,7 +28,7 @@ function sc_cookie_chiave($v, $scade) {
 }
 add_action('template_redirect', function () {
     $k = get_option('sc_chiave', '');
-    if ($k !== '' && sc_membro() && (!isset($_COOKIE['sc_chiave']) || $_COOKIE['sc_chiave'] !== $k)) sc_cookie_chiave($k, time() + 60 * DAY_IN_SECONDS);
+    if ($k !== '' && sc_membro() && (!isset($_COOKIE['sc_chiave']) || $_COOKIE['sc_chiave'] !== $k)) sc_cookie_chiave($k, time() + YEAR_IN_SECONDS);
 });
 add_action('wp_logout', function () { sc_cookie_chiave('', time() - 3600); });
 
