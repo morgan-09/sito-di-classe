@@ -179,6 +179,29 @@ function sc_foto_richiesta() {
 
 function sc_reazioni() { return array('cuore' => array('❤️', 'Mi piace'), 'risata' => array('😂', 'Fa ridere'), 'sorpresa' => array('😮', 'Non ci credo'), 'nostalgia' => array('🥹', 'Che nostalgia'), 'fuoco' => array('🔥', 'Mitica'), 'vomito' => array('🤮', 'Che schifo')); }
 
+/* Chi si puo taggare: chi ha fatto l'accesso almeno una volta */
+function sc_membri() {
+    $r = array();
+    $viste = array();
+    $u = array_merge(get_users(array('role' => 'administrator')), get_users(array('search' => 'tg_*', 'search_columns' => array('user_login'))));
+    foreach ($u as $x) {
+        $k = (string) get_user_meta($x->ID, 'sc_tg_chat', true);
+        if ($k === '' || isset($viste[$k])) continue;
+        $viste[$k] = 1;
+        $r[(int) $x->ID] = sc_nome_utente($x->ID);
+    }
+    asort($r, SORT_NATURAL | SORT_FLAG_CASE);
+    return $r;
+}
+
+/* Nel database un tag e @[id], cosi segue il nome se cambia */
+function sc_tag_in_nomi($t) { return preg_replace_callback('/@\[(\d+)\]/', function ($m) { return '@' . sc_nome_utente((int) $m[1]); }, $t); }
+function sc_tag_nomi($t) {
+    $r = array();
+    if (preg_match_all('/@\[(\d+)\]/', $t, $m)) foreach ($m[1] as $id) $r[$id] = sc_nome_utente((int) $id);
+    return (object) $r;
+}
+
 function sc_nome_utente($id) { $u = get_userdata($id); return $u ? sc_dec_emoji($u->display_name) : 'Ex utente'; }
 
 function sc_stato_foto($f) {
@@ -186,7 +209,7 @@ function sc_stato_foto($f) {
     $io = get_current_user_id();
     $c = array();
     foreach ($wpdb->get_results($wpdb->prepare('SELECT * FROM ' . sc_tab('commenti') . ' WHERE foto=%s ORDER BY id', $f)) as $r)
-        $c[] = array('id' => (int) $r->id, 'nome' => sc_nome_utente($r->utente), 'padre' => (int) $r->risposta_a, 'testo' => sc_dec_emoji($r->testo), 'data' => get_date_from_gmt($r->creato, 'j/n/Y H:i'), 'mio' => (int) $r->utente === $io || current_user_can('manage_options'));
+        $c[] = array('id' => (int) $r->id, 'nome' => sc_nome_utente($r->utente), 'padre' => (int) $r->risposta_a, 'testo' => sc_dec_emoji($r->testo), 'tag' => sc_tag_nomi($r->testo), 'data' => get_date_from_gmt($r->creato, 'j/n/Y H:i'), 'mio' => (int) $r->utente === $io || current_user_can('manage_options'));
     $chi = array();
     $mia = '';
     foreach ($wpdb->get_results($wpdb->prepare('SELECT utente, tipo FROM ' . sc_tab('piace') . ' WHERE foto=%s', $f)) as $r) {
@@ -226,6 +249,16 @@ add_action('wp_ajax_sc_commenta', function () {
     $io = get_current_user_id();
     $testo = mb_substr(trim(sanitize_textarea_field(isset($_POST['testo']) && is_string($_POST['testo']) ? wp_unslash($_POST['testo']) : '')), 0, 1000);
     if ($testo === '') wp_send_json_error('vuoto', 400);
+    $testo = str_replace('@[', '@ [', $testo);
+    $taggati = array();
+    $membri = sc_membri();
+    $chiesti = isset($_POST['tag']) && is_string($_POST['tag']) ? array_slice(array_unique(array_map('intval', explode(',', $_POST['tag']))), 0, 20) : array();
+    $chiesti = array_filter($chiesti, function ($i) use ($membri) { return isset($membri[$i]); });
+    usort($chiesti, function ($a, $b) use ($membri) { return mb_strlen($membri[$b]) - mb_strlen($membri[$a]); });
+    foreach ($chiesti as $i) {
+        $testo = preg_replace('/@' . preg_quote($membri[$i], '/') . '(?![\p{L}\p{N}])/u', '@[' . $i . ']', $testo, 1, $q);
+        if ($q) $taggati[] = $i;
+    }
     if (get_transient('sc_freno_' . $io)) wp_send_json_error('piano', 429);
     set_transient('sc_freno_' . $io, 1, 3);
     $padre = isset($_POST['padre']) ? (int) $_POST['padre'] : 0;
@@ -235,13 +268,16 @@ add_action('wp_ajax_sc_commenta', function () {
 
     /* Chi avvisare: chi ha gia commentato la foto, piu gli amministratori collegati */
     $ids = array_map('intval', $wpdb->get_col($wpdb->prepare('SELECT DISTINCT utente FROM ' . sc_tab('commenti') . ' WHERE foto=%s', $f)));
-    $ids = array_unique(array_merge($ids, array_map('intval', get_users(array('role' => 'administrator', 'fields' => 'ID')))));
+    $ids = array_unique(array_merge($ids, $taggati, array_map('intval', get_users(array('role' => 'administrator', 'fields' => 'ID')))));
     $mia = (string) get_user_meta($io, 'sc_tg_chat', true);
     $chat = array();
     foreach ($ids as $id) {
         if ($id === $io) continue;
         $k = (string) get_user_meta($id, 'sc_tg_chat', true);
-        if ($k !== '' && $k !== $mia) $chat[$k] = $pr && $id === (int) $pr->utente;
+        if ($k !== '' && $k !== $mia) {
+            $tipo = in_array($id, $taggati, true) ? 2 : ($pr && $id === (int) $pr->utente ? 1 : 0);
+            $chat[$k] = max($tipo, isset($chat[$k]) ? $chat[$k] : 0);
+        }
     }
     $risposta = wp_json_encode(array('success' => true, 'data' => sc_stato_foto($f)));
     header('Content-Type: application/json; charset=utf-8');
@@ -249,8 +285,10 @@ add_action('wp_ajax_sc_commenta', function () {
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
     $p = explode('/', $f, 2);
     $nome = sc_nome_utente($io);
-    foreach ($chat as $k => $a_te)
-        sc_tg_manda($k, ($a_te ? "💬 $nome ha risposto al tuo commento su una foto di " : "💬 $nome ha commentato una foto di ") . sc_album_titolo($p[0]) . ":\n\n" . mb_substr($testo, 0, 300) . "\n\n" . sc_link_foto($f));
+    $frase = array("💬 $nome ha commentato una foto di ", "💬 $nome ha risposto al tuo commento su una foto di ", "👉 $nome ti ha taggato in una foto di ");
+    $testo = sc_tag_in_nomi($testo);
+    foreach ($chat as $k => $tipo)
+        sc_tg_manda($k, $frase[$tipo] . sc_album_titolo($p[0]) . ":\n\n" . mb_substr($testo, 0, 300) . "\n\n" . sc_link_foto($f));
     exit;
 });
 
