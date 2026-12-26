@@ -170,3 +170,13 @@ body:has(.sc-guestbook) :is(#comments, .ct-comments, .ct-comments-container) { d
 .sc-home.sc-privacy h2 { font-size: 1.5rem; margin: 34px 0 10px; }
 .sc-home.sc-privacy p { font-size: 1.05rem; line-height: 1.6; margin-bottom: 12px; }
 .sc-home.sc-privacy a { color: #F5D76E; }
+
+/* Tag nei commenti e tastiera */
+.sc-visore .sc-tag { color: #F5D76E; font-weight: 600; }
+.sc-visore .sc-suggeriti { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px; flex: none; }
+.sc-visore .sc-suggeriti button { flex: none; background: #274239; color: #F4F1E6; border: 1px solid #6F8A7E; border-radius: 999px; padding: 10px 16px; font-size: 16px; }
+.sc-visore .sc-suggeriti .sc-vuoto { padding: 6px 0; font-size: 14px; }
+.sc-visore textarea:focus { border-color: #F5D76E !important; outline: none; box-shadow: none; }
+.sc-visore.sc-tastiera .sc-barra, .sc-visore.sc-tastiera .sc-chi, .sc-visore.sc-tastiera .sc-prec, .sc-visore.sc-tastiera .sc-succ, .sc-visore.sc-tastiera .sc-conta { display: none; }
+.sc-visore.sc-tastiera .sc-commenti { padding-bottom: 10px; }
+html:has(.sc-visore[open]) { overflow: hidden; }

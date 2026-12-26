@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 2.9
+ * Version: 3.0
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -171,6 +171,12 @@ function sc_album_galleria($a) {
 }
 add_shortcode('sc_galleria', 'sc_album_galleria');
 
+function sc_elenco_tag() {
+    $r = array();
+    foreach (sc_membri() as $id => $nome) if ($id !== get_current_user_id()) $r[] = array($id, $nome);
+    return $r;
+}
+
 function sc_tasti_reazione() {
     $h = '';
     foreach (sc_reazioni() as $k => $r) $h .= '<button type="button" data-t="' . $k . '" data-e="' . $r[0] . '" title="' . esc_attr($r[1]) . '" aria-label="' . esc_attr($r[1]) . '" aria-pressed="false">' . $r[0] . '<b></b></button>';
@@ -180,12 +186,12 @@ function sc_tasti_reazione() {
 function sc_album_visore($c) {
     $soc = sc_membro();
     $n = isset($_GET['n']) && is_string($_GET['n']) ? wp_unslash($_GET['n']) : '';
-    $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') : '') . '>'
+    $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') . ' data-membri="' . esc_attr(wp_json_encode(sc_elenco_tag())) . '"' : '') . '>'
         . '<div class="sc-palco"><img class="sc-grande" alt=""><button type="button" class="sc-x" aria-label="Chiudi">×</button><button type="button" class="sc-prec" aria-label="Foto precedente">‹</button><button type="button" class="sc-succ" aria-label="Foto successiva">›</button><span class="sc-conta"></span></div>';
     if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div><button type="button" class="sc-apri-commenti" aria-expanded="false">Commenti <b class="sc-num"></b></button></div>'
         . '<div class="sc-commenti"><p class="sc-chi"></p><div class="sc-lista-commenti"></div><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
-        . '<form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Scrivi un commento…"></textarea><button type="submit">Invia</button></form></div>';
-    return $h . '</dialog><script>' . file_get_contents(__DIR__ . '/visore.js') . '</script>';
+        . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Commenta… (@ per taggare)"></textarea><button type="submit">Invia</button></form></div>';
+    return $h . '</dialog><script defer src="' . esc_url(add_query_arg('v', sc_versione(), plugins_url('visore.js', __FILE__))) . '"></script>';
 }
 
 add_action('wp_head', function () { echo '<style id="sc-stile">' . file_get_contents(__DIR__ . '/stile.css') . '</style>'; }, 99);
