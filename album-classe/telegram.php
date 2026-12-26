@@ -9,7 +9,21 @@ function sc_tg($metodo, $dati = array(), $attesa = 6) {
     $x = wp_remote_post('https://api.telegram.org/bot' . $token . '/' . $metodo, array('timeout' => $attesa, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode((object) $dati)));
     if (is_wp_error($x)) return null;
     $d = json_decode(wp_remote_retrieve_body($x), true);
+    if (isset($d['parameters']['migrate_to_chat_id'], $dati['chat_id']) && (string) $dati['chat_id'] === get_option('sc_tg_gruppo')) {
+        sc_tg_nuovo_gruppo((string) $dati['chat_id'], (string) $d['parameters']['migrate_to_chat_id']);
+        $dati['chat_id'] = get_option('sc_tg_gruppo');
+        return sc_tg($metodo, $dati, $attesa);
+    }
     return is_array($d) ? $d : null;
+}
+
+/* Attivando i topic Telegram cambia il numero del gruppo */
+function sc_tg_nuovo_gruppo($vecchio, $nuovo) {
+    $g = (array) get_option('sc_tg_gruppi', array());
+    $g[$nuovo] = isset($g[$vecchio]) ? $g[$vecchio] : 'Gruppo';
+    unset($g[$vecchio]);
+    update_option('sc_tg_gruppi', $g, false);
+    if (get_option('sc_tg_gruppo') === $vecchio) update_option('sc_tg_gruppo', $nuovo);
 }
 
 /* Emoji salvate come codice: vanno bene anche nei database che non le supportano */
@@ -18,6 +32,12 @@ function sc_dec_emoji($t) { return preg_replace_callback('/&#x([0-9a-f]{4,6});/i
 
 function sc_tg_manda($chat, $testo) {
     return sc_tg('sendMessage', array('chat_id' => $chat, 'text' => $testo, 'link_preview_options' => array('is_disabled' => true)));
+}
+
+/* Topic del gruppo dove finisce ogni commento, 0 se non attivo */
+function sc_topic() {
+    $t = get_option('sc_topic', array());
+    return sc_tg_pronto() && is_array($t) && !empty($t['id']) && $t['gruppo'] === get_option('sc_tg_gruppo') ? (int) $t['id'] : 0;
 }
 
 function sc_tg_pronto() { return get_option('sc_tg_token', '') !== '' && get_option('sc_tg_bot', '') !== '' && get_option('sc_tg_gruppo', '') !== ''; }
@@ -36,12 +56,13 @@ function sc_tg_leggi() {
             $g = (array) get_option('sc_tg_gruppi', array());
             $g[(string) $c['id']] = sc_cod_emoji(sanitize_text_field($c['title']));
             if (isset($m['migrate_to_chat_id'])) {
-                $nuovo = (string) $m['migrate_to_chat_id'];
-                unset($g[(string) $c['id']]);
-                $g[$nuovo] = sc_cod_emoji(sanitize_text_field($c['title']));
-                if (get_option('sc_tg_gruppo') === (string) $c['id']) update_option('sc_tg_gruppo', $nuovo);
+                sc_tg_nuovo_gruppo((string) $c['id'], (string) $m['migrate_to_chat_id']);
+                continue;
             }
             update_option('sc_tg_gruppi', $g, false);
+            /* Si propone un topic scrivendoci /commenti: poi lo conferma l'amministratore dal sito */
+            if (!empty($m['is_topic_message']) && isset($m['message_thread_id'], $m['text']) && preg_match('~^/commenti(@\w+)?\s*$~', $m['text']))
+                update_option('sc_topic_visto', array('gruppo' => (string) $c['id'], 'id' => (int) $m['message_thread_id']), false);
         } elseif ($c['type'] === 'private' && isset($m['text']) && preg_match('~^/start ([a-f0-9]{32})$~', $m['text'], $x) && get_transient('sc_cod_' . $x[1]) === 'attesa') {
             $f = $m['from'];
             set_transient('sc_cod_' . $x[1], array('id' => (string) $f['id'], 'nome' => sc_cod_emoji(trim($f['first_name'] . ' ' . (isset($f['last_name']) ? $f['last_name'] : '')))), 300);
@@ -278,14 +299,15 @@ add_action('wp_ajax_sc_commenta', function () {
         $k = (string) get_user_meta($id, 'sc_tg_chat', true);
         if ($k !== '' && $k !== $mia) {
             $tipo = in_array($id, $taggati, true) ? 2 : ($pr && $id === (int) $pr->utente ? 1 : 0);
+            if ($tipo === 0 && sc_topic()) continue; /* i commenti generici li mostra gia il topic */
             $chat[$k] = max($tipo, isset($chat[$k]) ? $chat[$k] : 0);
         }
     }
     /* Le notifiche partono con una seconda richiesta: il commento non aspetta Telegram */
-    if ($chat) {
+    if ($chat || sc_topic()) {
         $coda = get_transient('sc_coda_' . $io);
         $coda = is_array($coda) ? $coda : array();
-        $coda[] = array('foto' => $f, 'testo' => sc_cod_emoji($testo), 'chat' => $chat);
+        $coda[] = array('foto' => $f, 'testo' => sc_cod_emoji($testo), 'chat' => $chat, 'a' => $pr ? (int) $pr->utente : 0);
         set_transient('sc_coda_' . $io, $coda, HOUR_IN_SECONDS);
     }
     wp_send_json_success(sc_stato_foto($f));
@@ -301,6 +323,13 @@ add_action('wp_ajax_sc_avvisa', function () {
     $frase = array("💬 $nome ha commentato una foto di ", "💬 $nome ha risposto al tuo commento su una foto di ", "👉 $nome ti ha taggato in una foto di ");
     if (is_array($coda)) foreach ($coda as $c) {
         $testo = mb_substr(sc_tag_in_nomi(sc_dec_emoji($c['testo'])), 0, 300);
+        $t = sc_topic();
+        if ($t) {
+            $a = $c['a'] === $io ? '' : ($c['a'] ? ' risponde a ' . sc_nome_utente($c['a']) : '');
+            sc_tg('sendMessage', array('chat_id' => get_option('sc_tg_gruppo'), 'message_thread_id' => $t, 'disable_notification' => get_option('sc_topic_muto', '1') === '1',
+                'text' => '💬 ' . $nome . $a . "\n📷 " . sc_album_titolo(strtok($c['foto'], '/')) . "\n\n" . $testo, 'link_preview_options' => array('is_disabled' => true),
+                'reply_markup' => array('inline_keyboard' => array(array(array('text' => 'Vedi la foto', 'url' => sc_link_foto($c['foto'])))))));
+        }
         foreach ($c['chat'] as $k => $tipo) sc_tg_manda($k, $frase[$tipo] . sc_album_titolo(strtok($c['foto'], '/')) . ":\n\n" . $testo . "\n\n" . sc_link_foto($c['foto']));
     }
     wp_send_json_success();
@@ -330,7 +359,7 @@ add_action('init', function () {
 });
 add_action('sc_riepilogo', function () {
     global $wpdb;
-    if (!sc_tg_pronto() || get_option('sc_riassunto', '1') !== '1') return;
+    if (!sc_tg_pronto() || sc_topic() || get_option('sc_riassunto', '1') !== '1') return;
     $da = (int) get_option('sc_ultimo', 0);
     $r = $wpdb->get_results($wpdb->prepare('SELECT id, foto FROM ' . sc_tab('commenti') . ' WHERE id > %d AND creato > %s', $da, gmdate('Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS)));
     if (!$r) return;
@@ -353,9 +382,9 @@ function sc_tg_impostazioni() {
     $gr = (array) get_option('sc_tg_gruppi', array());
     $sc = get_option('sc_tg_gruppo', '');
     $e = isset($_GET['tg']) && is_string($_GET['tg']) ? $_GET['tg'] : '';
-    $msg = array('token' => 'Token non valido: ricopialo da BotFather.', 'rete' => 'Il sito non riesce a contattare Telegram. Dimmelo: useremo un\'altra strada.', 'ok' => 'Salvato.', 'prova' => 'Prova inviata: guarda la chat con il bot.', 'inviato' => 'Messaggio inviato nel gruppo.', 'nochat' => 'Prima collega le tue notifiche al punto 3.', 'testo' => 'Scrivi un messaggio (massimo 3500 caratteri).', 'errore' => 'Telegram ha rifiutato il messaggio: controlla che il bot sia ancora nel gruppo e possa scrivere.', 'vuoto' => 'Nessun gruppo trovato: scrivi nel gruppo /start@' . $bot . ' e poi riprova.'); ?>
+    $msg = array('token' => 'Token non valido: ricopialo da BotFather.', 'rete' => 'Il sito non riesce a contattare Telegram. Dimmelo: useremo un\'altra strada.', 'ok' => 'Salvato.', 'topic' => 'Topic collegato: il bot ci ha appena scritto un messaggio di prova.', 'notopic' => 'Non trovo il topic: scrivi /commenti@' . $bot . ' dentro il topic (non in Generale) e riprova.', 'nopost' => 'Trovato il topic, ma il bot non riesce a scriverci: controlla che non sia chiuso.', 'prova' => 'Prova inviata: guarda la chat con il bot.', 'inviato' => 'Messaggio inviato nel gruppo.', 'nochat' => 'Prima collega le tue notifiche al punto 3.', 'testo' => 'Scrivi un messaggio (massimo 3500 caratteri).', 'errore' => 'Telegram ha rifiutato il messaggio: controlla che il bot sia ancora nel gruppo e possa scrivere.', 'vuoto' => 'Nessun gruppo trovato: scrivi nel gruppo /start@' . $bot . ' e poi riprova.'); ?>
 <hr><h2 id="sc-telegram">Telegram: accesso, commenti e notifiche</h2>
-<?php if (isset($msg[$e])) echo '<div class="notice inline notice-' . (in_array($e, array('ok', 'prova', 'inviato'), true) ? 'success' : 'error') . '"><p>' . esc_html($msg[$e]) . '</p></div>'; ?>
+<?php if (isset($msg[$e])) echo '<div class="notice inline notice-' . (in_array($e, array('ok', 'prova', 'inviato', 'topic'), true) ? 'success' : 'error') . '"><p>' . esc_html($msg[$e]) . '</p></div>'; ?>
 <form method="post" action="<?php echo $azione; ?>"><input type="hidden" name="action" value="sc_tg_token"><?php wp_nonce_field('sc_tg'); ?>
 <p><strong>1. Bot</strong>: <?php echo $bot ? 'collegato a @' . esc_html($bot) : 'non collegato'; ?></p>
 <p><label for="sc_token">Token di BotFather</label><br><input type="password" id="sc_token" name="token" autocomplete="off" style="width:100%;max-width:420px;font-size:16px" placeholder="<?php echo $bot ? 'già salvato, scrivi solo per cambiarlo' : ''; ?>"></p>
@@ -367,6 +396,12 @@ function sc_tg_impostazioni() {
 <?php foreach ($gr as $id => $t) echo '<p><label><input type="radio" name="gruppo" value="' . esc_attr($id) . '"' . checked((string) $id, $sc, false) . '> ' . esc_html(sc_dec_emoji($t)) . '</label></p>'; ?>
 <p><label><input type="checkbox" name="privato" value="1" <?php checked(get_option('sc_privato', '1'), '1'); ?>> Album visibili solo a chi ha fatto l'accesso</label></p>
 <p><label><input type="checkbox" name="riassunto" value="1" <?php checked(get_option('sc_riassunto', '1'), '1'); ?>> Riepilogo dei nuovi commenti nel gruppo, la sera</label></p>
+<h4 id="sc-topic">Topic dei commenti</h4>
+<?php if (sc_topic()) { ?><p><strong>Attivo</strong>: ogni commento viene scritto nel topic. In privato arrivano solo tag e risposte, e il riepilogo serale è spento.</p>
+<p><label><input type="checkbox" name="muto" value="1" <?php checked(get_option('sc_topic_muto', '1'), '1'); ?>> Senza suono</label></p>
+<p><label><input type="checkbox" name="via_topic" value="1"> Smetti di scrivere nel topic</label></p>
+<?php } else { ?><p>Per avere ogni commento in un topic del gruppo: crea il topic, scrivici <code>/commenti@<?php echo esc_html($bot); ?></code>, poi tocca qui.</p>
+<p><button class="button" name="topic" value="cerca">Collega il topic</button></p><?php } ?>
 <?php submit_button('Salva le scelte', 'primary', 'salva', false); ?></form>
 <?php if (sc_tg_pronto()) { echo '<h3>3. Le tue notifiche</h3>' . (get_user_meta(get_current_user_id(), 'sc_tg_chat', true) ? '<p>Collegate: ricevi un messaggio per ogni nuovo commento.</p>' : sc_riquadro_accesso('Collega il tuo Telegram per ricevere un messaggio a ogni commento.')); sc_tg_annuncio(); sc_protezione_impostazioni(); } }
 }
@@ -400,6 +435,18 @@ sc_tg_admin('sc_tg_scelte', function () {
     if (isset(((array) get_option('sc_tg_gruppi', array()))[$g])) update_option('sc_tg_gruppo', $g);
     update_option('sc_privato', isset($_POST['privato']) ? '1' : '0');
     if (!isset($_POST['privato']) && get_option('sc_chiave', '') !== '') sc_togli_blocco();
+    if (sc_topic()) {
+        update_option('sc_topic_muto', isset($_POST['muto']) ? '1' : '0');
+        if (isset($_POST['via_topic'])) delete_option('sc_topic');
+    } elseif (isset($_POST['topic'])) {
+        if (!sc_tg_leggi()) return 'rete';
+        $t = get_option('sc_topic_visto', array());
+        if (!is_array($t) || empty($t['id']) || $t['gruppo'] !== get_option('sc_tg_gruppo')) return 'notopic';
+        $r = sc_tg('sendMessage', array('chat_id' => $t['gruppo'], 'message_thread_id' => $t['id'], 'disable_notification' => true, 'text' => '💬 Da adesso i commenti alle foto arrivano qui. Se non vuoi il contatore, silenzia questo topic.'));
+        if (!$r || empty($r['ok'])) return 'nopost';
+        update_option('sc_topic', $t);
+        return 'topic';
+    }
     update_option('sc_riassunto', isset($_POST['riassunto']) ? '1' : '0');
     return 'ok';
 });
