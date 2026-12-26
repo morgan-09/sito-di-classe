@@ -259,11 +259,13 @@ add_action('wp_ajax_sc_commenta', function () {
         $testo = preg_replace('/@' . preg_quote($membri[$i], '/') . '(?![\p{L}\p{N}])/u', '@[' . $i . ']', $testo, 1, $q);
         if ($q) $taggati[] = $i;
     }
-    if (get_transient('sc_freno_' . $io)) wp_send_json_error('piano', 429);
-    set_transient('sc_freno_' . $io, 1, 3);
     $padre = isset($_POST['padre']) ? (int) $_POST['padre'] : 0;
     $pr = $padre ? $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . sc_tab('commenti') . ' WHERE id=%d AND foto=%s', $padre, $f)) : null;
     $radice = $pr ? ((int) $pr->risposta_a ? (int) $pr->risposta_a : (int) $pr->id) : 0;
+    /* Stesso commento reinviato perche la risposta non era arrivata: non lo pubblica due volte */
+    if ($wpdb->get_var($wpdb->prepare('SELECT id FROM ' . sc_tab('commenti') . ' WHERE foto=%s AND utente=%d AND risposta_a=%d AND testo=%s AND creato > %s LIMIT 1', $f, $io, $radice, sc_cod_emoji($testo), gmdate('Y-m-d H:i:s', time() - 600)))) wp_send_json_success(sc_stato_foto($f));
+    if (get_transient('sc_freno_' . $io)) wp_send_json_error('piano', 429);
+    set_transient('sc_freno_' . $io, 1, 3);
     if (!$wpdb->insert(sc_tab('commenti'), array('foto' => $f, 'utente' => $io, 'risposta_a' => $radice, 'testo' => sc_cod_emoji($testo), 'creato' => current_time('mysql', true)), array('%s', '%d', '%d', '%s', '%s'))) wp_send_json_error('errore', 500);
 
     /* Chi avvisare: chi ha gia commentato la foto, piu gli amministratori collegati */
@@ -279,17 +281,29 @@ add_action('wp_ajax_sc_commenta', function () {
             $chat[$k] = max($tipo, isset($chat[$k]) ? $chat[$k] : 0);
         }
     }
-    $risposta = wp_json_encode(array('success' => true, 'data' => sc_stato_foto($f)));
-    header('Content-Type: application/json; charset=utf-8');
-    echo $risposta;
-    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-    $p = explode('/', $f, 2);
+    /* Le notifiche partono con una seconda richiesta: il commento non aspetta Telegram */
+    if ($chat) {
+        $coda = get_transient('sc_coda_' . $io);
+        $coda = is_array($coda) ? $coda : array();
+        $coda[] = array('foto' => $f, 'testo' => sc_cod_emoji($testo), 'chat' => $chat);
+        set_transient('sc_coda_' . $io, $coda, HOUR_IN_SECONDS);
+    }
+    wp_send_json_success(sc_stato_foto($f));
+});
+
+add_action('wp_ajax_sc_avvisa', function () {
+    if (!sc_membro() || !check_ajax_referer('sc_foto', 'n', false)) wp_send_json_error('accesso', 403);
+    ignore_user_abort(true);
+    $io = get_current_user_id();
+    $coda = get_transient('sc_coda_' . $io);
+    delete_transient('sc_coda_' . $io);
     $nome = sc_nome_utente($io);
     $frase = array("💬 $nome ha commentato una foto di ", "💬 $nome ha risposto al tuo commento su una foto di ", "👉 $nome ti ha taggato in una foto di ");
-    $testo = sc_tag_in_nomi($testo);
-    foreach ($chat as $k => $tipo)
-        sc_tg_manda($k, $frase[$tipo] . sc_album_titolo($p[0]) . ":\n\n" . mb_substr($testo, 0, 300) . "\n\n" . sc_link_foto($f));
-    exit;
+    if (is_array($coda)) foreach ($coda as $c) {
+        $testo = mb_substr(sc_tag_in_nomi(sc_dec_emoji($c['testo'])), 0, 300);
+        foreach ($c['chat'] as $k => $tipo) sc_tg_manda($k, $frase[$tipo] . sc_album_titolo(strtok($c['foto'], '/')) . ":\n\n" . $testo . "\n\n" . sc_link_foto($c['foto']));
+    }
+    wp_send_json_success();
 });
 
 function sc_link_foto($f) {

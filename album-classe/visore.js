@@ -13,8 +13,9 @@ palco.addEventListener('touchend',function(e){if(x===null)return;var d=e.changed
 if(!soc)return;
 function el(t,c,s){var e=document.createElement(t);if(c)e.className=c;if(s)e.textContent=s;return e}
 function api(a,d){var k=++giro,i=n,f=new FormData();f.append('action',a);f.append('n',v.dataset.n);f.append('f',l[i].dataset.f);for(var y in d||{})f.append(y,d[y]);
-return fetch(soc,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){if(!r.success)throw r.data;badge(i,r.data.commenti.length);if(k===giro)disegna(r.data)})
-.catch(function(e){if(k===giro)avviso(e==='piano'?'Aspetta qualche secondo e riprova.':e==='accesso'?'Sessione scaduta: ricarica la pagina.':'Non riesco a collegarmi: riprova.');if(a==='sc_commenta')throw e})}
+var st=new AbortController(),tm=setTimeout(function(){st.abort()},20000);
+return fetch(soc,{method:'POST',body:f,credentials:'same-origin',signal:st.signal}).then(function(r){return r.json()}).finally(function(){clearTimeout(tm)}).then(function(r){if(!r.success)throw r.data;badge(i,r.data.commenti.length);if(k===giro)disegna(r.data)})
+.catch(function(e){if(k===giro)avviso(e==='piano'?'Aspetta qualche secondo e riprova.':e==='accesso'?'Sessione scaduta: ricarica la pagina.':a==='sc_commenta'?'Il sito non risponde. Riprova: non verrà pubblicato due volte.':'Non riesco a collegarmi: riprova.');if(a==='sc_commenta')throw e})}
 function avviso(t){q('.sc-nota').textContent=t}
 function badge(i,c){var b=l[i].querySelector('.sc-bolla');if(!c){if(b)b.remove();return}if(!b){b=el('span','sc-bolla');l[i].append(b)}b.textContent='💬 '+c}
 function rispondi(id,nome){padre=id;q('.sc-a').textContent=id?'Rispondi a '+nome+'  ×':'';q('.sc-a').hidden=!id;if(id)q('textarea').focus()}
@@ -35,11 +36,12 @@ function suggerisci(){var fin=campo.selectionStart,k=/(^|\s)@([^\s@]{0,30})$/.ex
 var t=membri.filter(function(u){return norma(u[1]).split(/\s+/).some(function(w){return w.indexOf(c)===0})});
 if(!t.length&&c==='')sug.append(el('span','sc-vuoto','Ancora nessuno da taggare: serve almeno un accesso al sito.'));
 t.forEach(function(u){var b=el('button','',u[1]);b.type='button';b.onpointerdown=function(e){e.preventDefault()};b.onclick=function(){var da=fin-k[2].length-1,s='@'+u[1]+' ';campo.value=campo.value.slice(0,da)+s+campo.value.slice(fin);campo.focus();campo.setSelectionRange(da+s.length,da+s.length);scelti.push(u[0]);sug.hidden=true};sug.append(b)});sug.hidden=!sug.childNodes.length}
-campo.addEventListener('input',suggerisci);campo.addEventListener('click',suggerisci);
+function alza(){campo.style.height='46px';campo.style.height=Math.min(campo.scrollHeight+2,130)+'px'}
+campo.addEventListener('input',alza);campo.addEventListener('input',suggerisci);campo.addEventListener('click',suggerisci);
 var vv=window.visualViewport;
 function adatta(){if(!v.open)return;var su=vv.height<window.innerHeight*.8&&document.activeElement===campo;v.classList.toggle('sc-tastiera',su);v.style.height=su?vv.height+'px':'';v.style.top=su?vv.offsetTop+'px':''}
 if(vv){vv.addEventListener('resize',adatta);vv.addEventListener('scroll',adatta);campo.addEventListener('blur',function(){setTimeout(adatta,100)})}
 v.addEventListener('close',function(){v.classList.remove('sc-tastiera');v.style.height=v.style.top=''});
-q('form').onsubmit=function(e){e.preventDefault();var t=q('textarea'),b=q('form button[type=submit]');if(!t.value.trim())return;b.disabled=true;api('sc_commenta',{testo:t.value,padre:padre,tag:scelti.join(',')}).then(function(){t.value='';scelti=[];sug.hidden=true;rispondi(0)}).catch(function(){}).then(function(){b.disabled=false})};
+q('form').onsubmit=function(e){e.preventDefault();var t=q('textarea'),b=q('form button[type=submit]');if(!t.value.trim())return;b.disabled=true;b.textContent='Invio…';avviso('');api('sc_commenta',{testo:t.value,padre:padre,tag:scelti.join(',')}).then(function(){t.value='';scelti=[];sug.hidden=true;rispondi(0);alza();var f=new FormData();f.append('action','sc_avvisa');f.append('n',v.dataset.n);fetch(soc,{method:'POST',body:f,credentials:'same-origin',keepalive:true}).catch(function(){})}).catch(function(){}).then(function(){b.disabled=false;b.textContent='Invia'})};
 var voluta=v.dataset.apri;if(voluta)l.forEach(function(a,i){if(a.dataset.f===voluta){v.classList.add('sc-con-commenti');q('.sc-apri-commenti').setAttribute('aria-expanded',true);apri(i)}});
 })();
