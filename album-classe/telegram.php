@@ -47,7 +47,7 @@ function sc_tg_leggi() {
     if (get_option('sc_tg_webhook', '') !== '' && !sc_webhook_fermo()) return true;
     if (get_transient('sc_tg_occupato')) return true;
     set_transient('sc_tg_occupato', 1, 15);
-    $r = sc_tg('getUpdates', array('offset' => (int) get_option('sc_tg_offset', 0), 'timeout' => 0, 'allowed_updates' => array('message', 'my_chat_member')));
+    $r = sc_tg('getUpdates', array('offset' => (int) get_option('sc_tg_offset', 0), 'timeout' => 0, 'allowed_updates' => array('message', 'my_chat_member', 'callback_query')));
     if ($r && !empty($r['ok'])) foreach ($r['result'] as $u) {
         update_option('sc_tg_offset', (int) $u['update_id'] + 1, false);
         sc_tg_elabora($u);
@@ -58,6 +58,7 @@ function sc_tg_leggi() {
 
 /* Un messaggio arrivato al bot, letto dal sito o consegnato da Telegram */
 function sc_tg_elabora($u) {
+        if (isset($u['callback_query']) && is_array($u['callback_query'])) { sc_cena_tocco($u['callback_query']); return; }
         $m = isset($u['message']) ? $u['message'] : (isset($u['my_chat_member']) ? $u['my_chat_member'] : null);
         if (!is_array($m) || empty($m['chat']['id']) || empty($m['chat']['type'])) return;
         $c = $m['chat'];
@@ -100,11 +101,19 @@ add_action('rest_api_init', function () {
 function sc_webhook_accendi() {
     $k = bin2hex(random_bytes(24));
     update_option('sc_tg_webhook', $k, false);
-    $r = sc_tg('setWebhook', array('url' => set_url_scheme(rest_url('sito-di-classe/v1/telegram'), 'https'), 'secret_token' => $k, 'max_connections' => 5, 'allowed_updates' => array('message', 'my_chat_member')));
+    $r = sc_tg('setWebhook', array('url' => set_url_scheme(rest_url('sito-di-classe/v1/telegram'), 'https'), 'secret_token' => $k, 'max_connections' => 5, 'allowed_updates' => array('message', 'my_chat_member', 'callback_query')));
     if (!$r || empty($r['ok'])) { delete_option('sc_tg_webhook'); return false; }
+    update_option('sc_tg_webhook_v', '2', false);
     sc_tg('setMyCommands', array('commands' => array(array('command' => 'accesso', 'description' => 'Come entrare nel sito della classe'))));
     return true;
 }
+/* Dopo un aggiornamento che aggiunge i pulsanti, ripete il collegamento una volta */
+add_action('admin_init', function () {
+    if (!wp_doing_ajax() && current_user_can('manage_options') && get_option('sc_tg_webhook', '') !== '' && get_option('sc_tg_webhook_v') !== '2') {
+        update_option('sc_tg_webhook_v', '2', false);
+        sc_webhook_accendi();
+    }
+});
 function sc_webhook_spegni() { delete_option('sc_tg_webhook'); sc_tg('deleteWebhook'); }
 
 /* Se Telegram non riesce a consegnare, si torna alla lettura di prima: gli accessi non devono fermarsi */
@@ -186,15 +195,20 @@ add_action('wp_ajax_sc_codice', 'sc_codice_login');
 
 /* Fa entrare il compagno con questo numero Telegram, creando l'utente la prima volta. Mai un amministratore. */
 function sc_entra($tg, $nome) {
+    $id = sc_utente($tg, $nome);
+    if ($id) wp_set_auth_cookie($id, true, is_ssl());
+    return $id;
+}
+
+/* Utente del sito per un numero Telegram, creato se manca */
+function sc_utente($tg, $nome) {
     $login = 'tg_' . $tg;
     $u = get_user_by('login', $login);
     if ($u && user_can($u, 'manage_options')) return 0;
     $nome = sc_cod_emoji(mb_substr(sanitize_text_field(sc_dec_emoji($nome)), 0, 40));
     if ($u) { $id = $u->ID; if ($nome !== '' && $nome !== $u->display_name) wp_update_user(array('ID' => $id, 'display_name' => $nome)); }
     else $id = wp_insert_user(array('user_login' => $login, 'user_pass' => wp_generate_password(40), 'user_nicename' => 'compagno-' . wp_generate_password(8, false), 'nickname' => $nome, 'display_name' => $nome, 'role' => 'subscriber'));
-    if (is_wp_error($id)) return 0;
-    wp_set_auth_cookie($id, true, is_ssl());
-    return (int) $id;
+    return is_wp_error($id) ? 0 : (int) $id;
 }
 
 /* Link personale nei messaggi privati: vale 3 giorni e, dopo il primo uso, altri 10 minuti */

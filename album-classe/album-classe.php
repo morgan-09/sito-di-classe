@@ -2,12 +2,13 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 3.7
+ * Version: 3.8
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
 require_once __DIR__ . "/extra.php";
 require_once __DIR__ . "/telegram.php";
+require_once __DIR__ . "/cene.php";
 require_once __DIR__ . "/protezione.php";
 require_once __DIR__ . "/aggiorna.php";
 
@@ -155,7 +156,7 @@ function sc_album_griglia($a) {
     if (!$album) return sc_album_avviso();
     $titoli = sc_album_leggi_titoli($a['titoli']);
     $base = sc_url_foto($a['pagina']);
-    $h = (sc_chiuso() ? sc_riquadro_accesso('Per vedere le foto entra con il tuo Telegram: basta essere nel gruppo della classe.') : '') . '<div class="sc-griglia">';
+    $h = sc_cena_richiamo() . (sc_chiuso() ? sc_riquadro_accesso('Per vedere le foto entra con il tuo Telegram: basta essere nel gruppo della classe.') : '') . '<div class="sc-griglia">';
     foreach ($album as $c) {
         $foto = sc_album_foto($c);
         $t = sc_album_titolo($c, $titoli);
