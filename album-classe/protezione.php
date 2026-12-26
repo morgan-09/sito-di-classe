@@ -30,7 +30,10 @@ add_action('template_redirect', function () {
     $k = get_option('sc_chiave', '');
     if ($k !== '' && sc_membro() && (!isset($_COOKIE['sc_chiave']) || $_COOKIE['sc_chiave'] !== $k)) sc_cookie_chiave($k, time() + YEAR_IN_SECONDS);
 });
-add_action('wp_logout', function () { sc_cookie_chiave('', time() - 3600); });
+add_action('wp_logout', function () {
+    sc_cookie_chiave('', time() - 3600);
+    if (!headers_sent()) setcookie('sc_accesso', '', array('expires' => time() - 3600, 'path' => COOKIEPATH ? COOKIEPATH : '/'));
+});
 
 function sc_protezione_impostazioni() {
     $on = get_option('sc_chiave', '') !== '';
