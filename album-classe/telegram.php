@@ -88,7 +88,7 @@ function sc_membro() {
 function sc_privato() { return sc_tg_pronto() && get_option('sc_privato', '1') === '1'; }
 function sc_chiuso() { return sc_privato() && !sc_membro(); }
 
-add_filter('auth_cookie_expiration', function ($s, $id) { $u = get_userdata($id); return $u && strpos($u->user_login, 'tg_') === 0 ? 60 * DAY_IN_SECONDS : $s; }, 10, 2);
+add_filter('auth_cookie_expiration', function ($s, $id) { $u = get_userdata($id); return $u && strpos($u->user_login, 'tg_') === 0 ? YEAR_IN_SECONDS : $s; }, 10, 2);
 add_filter('show_admin_bar', function ($m) { $u = wp_get_current_user(); return strpos((string) $u->user_login, 'tg_') === 0 ? false : $m; });
 add_action('admin_init', function () {
     $u = wp_get_current_user();
@@ -107,6 +107,54 @@ function sc_codice_login() {
 add_action('wp_ajax_nopriv_sc_codice', 'sc_codice_login');
 add_action('wp_ajax_sc_codice', 'sc_codice_login');
 
+/* Fa entrare il compagno con questo numero Telegram, creando l'utente la prima volta. Mai un amministratore. */
+function sc_entra($tg, $nome) {
+    $login = 'tg_' . $tg;
+    $u = get_user_by('login', $login);
+    if ($u && user_can($u, 'manage_options')) return 0;
+    $nome = sc_cod_emoji(mb_substr(sanitize_text_field(sc_dec_emoji($nome)), 0, 40));
+    if ($u) { $id = $u->ID; if ($nome !== '' && $nome !== $u->display_name) wp_update_user(array('ID' => $id, 'display_name' => $nome)); }
+    else $id = wp_insert_user(array('user_login' => $login, 'user_pass' => wp_generate_password(40), 'user_nicename' => 'compagno-' . wp_generate_password(8, false), 'nickname' => $nome, 'display_name' => $nome, 'role' => 'subscriber'));
+    if (is_wp_error($id)) return 0;
+    wp_set_auth_cookie($id, true, is_ssl());
+    return (int) $id;
+}
+
+/* Link personale nei messaggi privati: vale 3 giorni e, dopo il primo uso, altri 10 minuti */
+function sc_link_personale($url, $chat) {
+    if (!get_user_by('login', 'tg_' . $chat)) return $url;
+    $t = bin2hex(random_bytes(16));
+    set_transient('sc_ent_' . md5($t), array('id' => (string) $chat, 'usato' => 0), 3 * DAY_IN_SECONDS);
+    return add_query_arg('sc_ent', $t, $url);
+}
+add_action('template_redirect', function () {
+    if (!isset($_GET['sc_ent'])) return;
+    $t = is_string($_GET['sc_ent']) ? $_GET['sc_ent'] : '';
+    nocache_headers();
+    if (!sc_membro() && preg_match('/^[a-f0-9]{32}$/', $t)) {
+        $k = 'sc_ent_' . md5($t);
+        $d = get_transient($k);
+        if (is_array($d) && sc_tg_nel_gruppo($d['id'])) {
+            if (!$d['usato']) set_transient($k, array('id' => $d['id'], 'usato' => 1), 10 * MINUTE_IN_SECONDS);
+            sc_entra($d['id'], '');
+        }
+    }
+    wp_safe_redirect(remove_query_arg('sc_ent'));
+    exit;
+}, 1);
+
+/* Le pagine cambiano da persona a persona: niente copie salvate */
+add_action('template_redirect', function () {
+    if (is_admin() || !sc_tg_pronto()) return;
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+    nocache_headers();
+}, 2);
+
+/* Se la pagina mostra "Accedi" ma l'accesso c'e gia, era una copia vecchia: la ricarica */
+function sc_sono_dentro() { nocache_headers(); wp_send_json_success(sc_membro()); }
+add_action('wp_ajax_sc_sono', 'sc_sono_dentro');
+add_action('wp_ajax_nopriv_sc_sono', 'sc_sono_dentro');
+
 function sc_verifica_login() {
     $cod = isset($_COOKIE['sc_accesso']) && is_string($_COOKIE['sc_accesso']) ? $_COOKIE['sc_accesso'] : '';
     if (!preg_match('/^[a-f0-9]{32}$/', $cod)) wp_send_json_error('scaduto');
@@ -121,13 +169,8 @@ function sc_verifica_login() {
     }
     if (current_user_can('manage_options')) $id = get_current_user_id();
     else {
-        $login = 'tg_' . $s['id'];
-        $nome = sc_cod_emoji(mb_substr(sanitize_text_field(sc_dec_emoji($s['nome'])), 0, 40));
-        $u = get_user_by('login', $login);
-        if ($u) { $id = $u->ID; wp_update_user(array('ID' => $id, 'display_name' => $nome)); }
-        else $id = wp_insert_user(array('user_login' => $login, 'user_pass' => wp_generate_password(40), 'user_nicename' => 'compagno-' . wp_generate_password(8, false), 'nickname' => $nome, 'display_name' => $nome, 'role' => 'subscriber'));
-        if (is_wp_error($id)) wp_send_json_error('errore');
-        wp_set_auth_cookie($id, true, is_ssl());
+        $id = sc_entra($s['id'], $s['nome']);
+        if (!$id) wp_send_json_error('errore');
     }
     update_user_meta($id, 'sc_tg_chat', $s['id']);
     sc_tg_manda($s['id'], 'Accesso riuscito: torna al sito. Ti avviserò qui quando qualcuno risponde ai tuoi commenti o scrive sotto le stesse foto.');
@@ -146,6 +189,8 @@ function sc_script_accesso() {
     $gia = true;
     return <<<'HTML'
 <script>
+(function(){var x=document.querySelector('.sc-home .sc-accesso');if(!x)return;var u=new URL(location.href);if(u.searchParams.has('agg'))return;
+var f=new FormData();f.append('action','sc_sono');fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){if(r.data===true){u.searchParams.set('agg',Date.now());location.replace(u)}}).catch(function(){})})();
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.sc-entra');if(!b)return;
 var x=b.closest('.sc-accesso'),st=x.querySelector('.sc-esito'),inizio=Date.now(),occupato=false;b.disabled=true;
 function api(a){var f=new FormData();f.append('action',a);return fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()})}
@@ -330,7 +375,8 @@ add_action('wp_ajax_sc_avvisa', function () {
                 'text' => '💬 ' . $nome . $a . "\n📷 " . sc_album_titolo(strtok($c['foto'], '/')) . "\n\n" . $testo, 'link_preview_options' => array('is_disabled' => true),
                 'reply_markup' => array('inline_keyboard' => array(array(array('text' => 'Vedi la foto', 'url' => sc_link_foto($c['foto'])))))));
         }
-        foreach ($c['chat'] as $k => $tipo) sc_tg_manda($k, $frase[$tipo] . sc_album_titolo(strtok($c['foto'], '/')) . ":\n\n" . $testo . "\n\n" . sc_link_foto($c['foto']));
+        foreach ($c['chat'] as $k => $tipo) sc_tg('sendMessage', array('chat_id' => $k, 'text' => $frase[$tipo] . sc_album_titolo(strtok($c['foto'], '/')) . ":\n\n" . $testo, 'link_preview_options' => array('is_disabled' => true),
+            'reply_markup' => array('inline_keyboard' => array(array(array('text' => 'Vedi la foto', 'url' => sc_link_personale(sc_link_foto($c['foto']), $k)))))));
     }
     wp_send_json_success();
 });
