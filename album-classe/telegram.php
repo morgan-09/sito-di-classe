@@ -383,8 +383,7 @@ add_action('wp_ajax_sc_avvisa', function () {
 
 function sc_link_foto($f) {
     $p = explode('/', $f, 2);
-    $pag = get_page_by_path('foto');
-    return add_query_arg(array('foto' => rawurlencode($p[0]), 'n' => rawurlencode($p[1])), $pag ? get_permalink($pag) : home_url('/foto/'));
+    return add_query_arg(array('foto' => rawurlencode($p[0]), 'n' => rawurlencode($p[1])), sc_url_foto());
 }
 
 /* Numero di commenti per ogni foto di un album */
