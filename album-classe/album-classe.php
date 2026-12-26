@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 3.9
+ * Version: 4.0
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -145,9 +145,9 @@ add_action('template_redirect', function () {
     exit;
 }, 0);
 
-/* [sc_album]  opzioni: solo="a,b" escludi="c" titoli="a=Titolo" pagina="album" */
+/* [sc_album]  opzioni: solo="a,b" escludi="c" titoli="a=Titolo" pagina="foto" mostra="3" (0 = tutti) */
 function sc_album_griglia($a) {
-    $a = shortcode_atts(array('solo' => '', 'escludi' => '', 'titoli' => '', 'pagina' => ''), $a);
+    $a = shortcode_atts(array('solo' => '', 'escludi' => '', 'titoli' => '', 'pagina' => '', 'mostra' => 0), $a);
     $album = sc_album_elenco();
     $lista = function ($s) { return array_filter(array_map('trim', explode(',', $s)), 'strlen'); };
     if ($a['solo'] !== '') $album = array_values(array_intersect($lista($a['solo']), $album));
@@ -157,17 +157,19 @@ function sc_album_griglia($a) {
     $titoli = sc_album_leggi_titoli($a['titoli']);
     $base = sc_url_foto($a['pagina']);
     $h = sc_cena_richiamo() . (sc_chiuso() ? sc_riquadro_accesso('Per vedere le foto entra con il tuo Telegram: basta essere nel gruppo della classe.') : '') . '<div class="sc-griglia">';
+    $totale = count($album);
+    if ((int) $a['mostra'] > 0) $album = array_slice($album, 0, (int) $a['mostra']);
     foreach ($album as $c) {
         $foto = sc_album_foto($c);
         $t = sc_album_titolo($c, $titoli);
         $h .= '<a class="sc-card sc-card-link" href="' . esc_url(add_query_arg('foto', rawurlencode($c), $base)) . '">'
             . (sc_chiuso() ? '<figure class="sc-foto sc-lucchetto" aria-label="Visibile dopo l’accesso"></figure>' : '<figure class="sc-foto"><img loading="lazy" alt="" src="' . esc_url(sc_album_url($c, $foto[0])) . '"></figure>')
-            . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto</p>'
-            . '<span class="sc-apri">Apri l’album →</span></a>';
+            . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto</p></a>';
     }
-    return $h . '</div>';
+    return $h . '</div>' . ($totale > count($album) ? '<a class="sc-freccia sc-tutti" href="' . esc_url($base) . '">Tutti gli album (' . $totale . ')</a>' : '');
 }
-add_shortcode('sc_album', 'sc_album_griglia');
+/* In home bastano i primi tre: per vederli tutti c'è il link */
+add_shortcode('sc_album', function ($a) { return sc_album_griglia((is_array($a) ? $a : array()) + array('mostra' => 3)); });
 
 /* [sc_galleria]  da mettere nella pagina "album": elenco, oppure le foto dell'album scelto */
 function sc_album_galleria($a) {
@@ -188,7 +190,7 @@ function sc_album_galleria($a) {
         $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_album_mini_url($c, $f, $mini)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
     $invito = sc_tg_pronto() && !sc_membro() ? sc_riquadro_accesso('Vuoi commentare? Entra con il tuo Telegram.') : '';
-    return $h . '</div>' . $invito . '</div></div>' . sc_album_visore($c);
+    return $h . '</div>' . $invito . '</div></div>' . sc_album_visore($c, $t);
 }
 add_shortcode('sc_galleria', 'sc_album_galleria');
 
@@ -204,18 +206,30 @@ function sc_tasti_reazione() {
     return $h;
 }
 
-function sc_album_visore($c) {
+function sc_album_visore($c, $t) {
     $soc = sc_membro();
     $n = isset($_GET['n']) && is_string($_GET['n']) ? wp_unslash($_GET['n']) : '';
     $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') . ' data-membri="' . esc_attr(wp_json_encode(sc_elenco_tag())) . '"' : '') . '>'
-        . '<div class="sc-palco"><img class="sc-grande" alt=""><button type="button" class="sc-x" aria-label="Chiudi">×</button><button type="button" class="sc-prec" aria-label="Foto precedente">‹</button><button type="button" class="sc-succ" aria-label="Foto successiva">›</button><span class="sc-conta"></span><span class="sc-aiuto sc-via">Allarga con due dita o tocca due volte</span></div>';
-    if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div><button type="button" class="sc-apri-commenti" aria-expanded="false">Commenti <b class="sc-num"></b></button></div>'
-        . '<div class="sc-commenti"><p class="sc-chi"></p><div class="sc-lista-commenti"></div><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
-        . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Commenta… (@ per taggare)"></textarea><button type="submit">Invia</button></form></div>';
+        . '<button type="button" class="sc-x" aria-label="Chiudi"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg></button>'
+        . '<div class="sc-palco"><img class="sc-grande" alt=""><span class="sc-aiuto sc-via">Allarga con due dita o tocca due volte</span></div>'
+        . '<div class="sc-lato"><div class="sc-testa"><h2' . (mb_strlen($t) > 11 ? ' class="sc-lungo"' : '') . '>' . esc_html($t) . '</h2><div class="sc-giro">'
+        . '<button type="button" class="sc-prec" aria-label="Foto precedente"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3l-7 7 7 7"/></svg></button><span class="sc-conta"></span>'
+        . '<button type="button" class="sc-succ" aria-label="Foto successiva"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3l7 7-7 7"/></svg></button></div></div>';
+    if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div><button type="button" class="sc-reagisci" aria-expanded="false">Reagisci</button></div><p class="sc-chi"></p>'
+        . '<div class="sc-commenti"><div class="sc-lista-commenti"></div><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
+        . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Scrivi un ricordo"></textarea><button type="submit">Invia</button></form></div>';
+    $h .= '</div>';
     return $h . '</dialog><script defer src="' . esc_url(add_query_arg('v', sc_versione(), plugins_url('visore.js', __FILE__))) . '"></script>';
 }
 
-add_action('wp_head', function () { echo '<style id="sc-stile">' . file_get_contents(__DIR__ . '/stile.css') . '</style>'; }, 99);
+/* Albert Sans (licenza OFL) sta nel plugin: nessuna richiesta a Google Fonts */
+function sc_caratteri() {
+    $h = '';
+    foreach (array(300, 400, 500) as $w) $h .= "@font-face{font-family:'Albert Sans SC';font-weight:$w;font-display:swap;src:url(" . esc_url(plugins_url("albert-$w.woff2", __FILE__)) . ") format('woff2')}";
+    return $h;
+}
+
+add_action('wp_head', function () { echo '<style id="sc-stile">' . sc_caratteri() . file_get_contents(__DIR__ . '/stile.css') . '</style>'; }, 99);
 
 /* Svuota le aree widget del pie di pagina solo nel sito visibile: nel pannello restano com'erano */
 add_filter('sidebars_widgets', function ($aree) {
