@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 3.8
+ * Version: 3.9
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -208,7 +208,7 @@ function sc_album_visore($c) {
     $soc = sc_membro();
     $n = isset($_GET['n']) && is_string($_GET['n']) ? wp_unslash($_GET['n']) : '';
     $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') . ' data-membri="' . esc_attr(wp_json_encode(sc_elenco_tag())) . '"' : '') . '>'
-        . '<div class="sc-palco"><img class="sc-grande" alt=""><button type="button" class="sc-x" aria-label="Chiudi">×</button><button type="button" class="sc-prec" aria-label="Foto precedente">‹</button><button type="button" class="sc-succ" aria-label="Foto successiva">›</button><span class="sc-conta"></span></div>';
+        . '<div class="sc-palco"><img class="sc-grande" alt=""><button type="button" class="sc-x" aria-label="Chiudi">×</button><button type="button" class="sc-prec" aria-label="Foto precedente">‹</button><button type="button" class="sc-succ" aria-label="Foto successiva">›</button><span class="sc-conta"></span><span class="sc-aiuto sc-via">Allarga con due dita o tocca due volte</span></div>';
     if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div><button type="button" class="sc-apri-commenti" aria-expanded="false">Commenti <b class="sc-num"></b></button></div>'
         . '<div class="sc-commenti"><p class="sc-chi"></p><div class="sc-lista-commenti"></div><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
         . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Commenta… (@ per taggare)"></textarea><button type="submit">Invia</button></form></div>';
