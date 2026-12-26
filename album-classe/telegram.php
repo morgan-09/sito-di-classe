@@ -44,32 +44,109 @@ function sc_tg_pronto() { return get_option('sc_tg_token', '') !== '' && get_opt
 
 /* Legge i messaggi arrivati al bot: codici di accesso e gruppi in cui e stato aggiunto */
 function sc_tg_leggi() {
+    if (get_option('sc_tg_webhook', '') !== '' && !sc_webhook_fermo()) return true;
     if (get_transient('sc_tg_occupato')) return true;
     set_transient('sc_tg_occupato', 1, 15);
     $r = sc_tg('getUpdates', array('offset' => (int) get_option('sc_tg_offset', 0), 'timeout' => 0, 'allowed_updates' => array('message', 'my_chat_member')));
     if ($r && !empty($r['ok'])) foreach ($r['result'] as $u) {
         update_option('sc_tg_offset', (int) $u['update_id'] + 1, false);
+        sc_tg_elabora($u);
+    }
+    delete_transient('sc_tg_occupato');
+    return $r && !empty($r['ok']);
+}
+
+/* Un messaggio arrivato al bot, letto dal sito o consegnato da Telegram */
+function sc_tg_elabora($u) {
         $m = isset($u['message']) ? $u['message'] : (isset($u['my_chat_member']) ? $u['my_chat_member'] : null);
-        if (!$m || empty($m['chat'])) continue;
+        if (!is_array($m) || empty($m['chat']['id']) || empty($m['chat']['type'])) return;
         $c = $m['chat'];
         if ($c['type'] === 'group' || $c['type'] === 'supergroup') {
             $g = (array) get_option('sc_tg_gruppi', array());
             $g[(string) $c['id']] = sc_cod_emoji(sanitize_text_field($c['title']));
             if (isset($m['migrate_to_chat_id'])) {
                 sc_tg_nuovo_gruppo((string) $c['id'], (string) $m['migrate_to_chat_id']);
-                continue;
+                return;
             }
             update_option('sc_tg_gruppi', $g, false);
             /* Si propone un topic scrivendoci /commenti: poi lo conferma l'amministratore dal sito */
             if (!empty($m['is_topic_message']) && isset($m['message_thread_id'], $m['text']) && preg_match('~^/commenti(@\w+)?\s*$~', $m['text']))
                 update_option('sc_topic_visto', array('gruppo' => (string) $c['id'], 'id' => (int) $m['message_thread_id']), false);
+            if ((string) $c['id'] === get_option('sc_tg_gruppo') && isset($m['text']) && sc_chiede_guida($m['text'])) sc_guida_gruppo($m);
         } elseif ($c['type'] === 'private' && isset($m['text']) && preg_match('~^/start ([a-f0-9]{32})$~', $m['text'], $x) && get_transient('sc_cod_' . $x[1]) === 'attesa') {
             $f = $m['from'];
-            set_transient('sc_cod_' . $x[1], array('id' => (string) $f['id'], 'nome' => sc_cod_emoji(trim($f['first_name'] . ' ' . (isset($f['last_name']) ? $f['last_name'] : '')))), 300);
+            set_transient('sc_cod_' . $x[1], array('id' => (string) $f['id'], 'nome' => sc_cod_emoji(trim($f['first_name'] . ' ' . (isset($f['last_name']) ? $f['last_name'] : '')))), 1800);
+        } elseif ($c['type'] === 'private' && isset($m['text']) && !empty($m['from']['id']) && get_option('sc_tg_webhook', '') !== '') sc_guida_privata($m['from']);
+}
+
+/* ---------- Il bot risponde: Telegram consegna i messaggi al sito (webhook) ---------- */
+
+add_action('rest_api_init', function () {
+    register_rest_route('sito-di-classe/v1', '/telegram', array('methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => function ($q) {
+        $k = get_option('sc_tg_webhook', '');
+        if ($k === '' || !hash_equals($k, (string) $q->get_header('x_telegram_bot_api_secret_token'))) return new WP_REST_Response(null, 403);
+        $u = $q->get_json_params();
+        $n = is_array($u) && isset($u['update_id']) ? (int) $u['update_id'] : 0;
+        /* Telegram ripete la consegna se la risposta si perde */
+        if ($n && !get_transient('sc_upd_' . $n)) {
+            set_transient('sc_upd_' . $n, 1, HOUR_IN_SECONDS);
+            update_option('sc_tg_offset', max($n + 1, (int) get_option('sc_tg_offset', 0)), false);
+            sc_tg_elabora($u);
         }
+        return new WP_REST_Response(array('ok' => true), 200);
+    }));
+});
+
+function sc_webhook_accendi() {
+    $k = bin2hex(random_bytes(24));
+    update_option('sc_tg_webhook', $k, false);
+    $r = sc_tg('setWebhook', array('url' => set_url_scheme(rest_url('sito-di-classe/v1/telegram'), 'https'), 'secret_token' => $k, 'max_connections' => 5, 'allowed_updates' => array('message', 'my_chat_member')));
+    if (!$r || empty($r['ok'])) { delete_option('sc_tg_webhook'); return false; }
+    sc_tg('setMyCommands', array('commands' => array(array('command' => 'accesso', 'description' => 'Come entrare nel sito della classe'))));
+    return true;
+}
+function sc_webhook_spegni() { delete_option('sc_tg_webhook'); sc_tg('deleteWebhook'); }
+
+/* Se Telegram non riesce a consegnare, si torna alla lettura di prima: gli accessi non devono fermarsi */
+function sc_webhook_fermo() {
+    if (get_transient('sc_webhook_ok')) return false;
+    $r = sc_tg('getWebhookInfo');
+    if (!$r || empty($r['ok'])) return false;
+    $i = $r['result'];
+    if (empty($i['url']) || (!empty($i['pending_update_count']) && !empty($i['last_error_date']) && $i['last_error_date'] > time() - 600)) {
+        sc_webhook_spegni();
+        update_option('sc_webhook_errore', isset($i['last_error_message']) ? sanitize_text_field($i['last_error_message']) : 'collegamento assente', false);
+        return true;
     }
-    delete_transient('sc_tg_occupato');
-    return $r && !empty($r['ok']);
+    set_transient('sc_webhook_ok', 1, 8);
+    return false;
+}
+
+/* /accesso, /guida, /aiuto, oppure il bot nominato in un messaggio */
+function sc_chiede_guida($t) {
+    $b = preg_quote(get_option('sc_tg_bot', ''), '~');
+    return $b !== '' && (preg_match('~^/(accesso|guida|aiuto|help)(@' . $b . ')?(\\s|$)~i', $t) || ($t[0] !== '/' && preg_match('~@' . $b . '\\b~i', $t)));
+}
+
+function sc_guida_gruppo($m) {
+    if (get_transient('sc_guida_freno')) return;
+    set_transient('sc_guida_freno', 1, 5);
+    $d = array('chat_id' => (string) $m['chat']['id'],
+        'text' => "🔑 Come entrare nel sito\n\n1️⃣ Tocca il pulsante qui sotto\n2️⃣ Tocca \"Avvia\"\n3️⃣ Tocca \"Entra nel sito\"\n\nFatto! Niente password.",
+        'reply_parameters' => array('message_id' => (int) $m['message_id'], 'allow_sending_without_reply' => true),
+        'reply_markup' => array('inline_keyboard' => array(array(array('text' => '🔑 Fammi entrare', 'url' => 'https://t.me/' . get_option('sc_tg_bot') . '?start=entra')))));
+    if (!empty($m['is_topic_message']) && isset($m['message_thread_id'])) $d['message_thread_id'] = (int) $m['message_thread_id'];
+    sc_tg('sendMessage', $d);
+}
+
+function sc_guida_privata($f) {
+    $id = (string) $f['id'];
+    if (get_transient('sc_guida_' . $id)) return;
+    set_transient('sc_guida_' . $id, 1, 3);
+    if (!sc_tg_nel_gruppo($id)) { sc_tg_manda($id, 'Non ti trovo nel gruppo della classe: chiedi a chi lo gestisce di aggiungerti, poi riscrivimi.'); return; }
+    $nome = trim((isset($f['first_name']) ? $f['first_name'] : '') . ' ' . (isset($f['last_name']) ? $f['last_name'] : ''));
+    sc_tg('sendMessage', array('chat_id' => $id, 'text' => "Ciao! Tocca qui sotto e sei dentro 👇\n\nIl pulsante è solo tuo: non inoltrarlo.", 'link_preview_options' => array('is_disabled' => true),
+        'reply_markup' => array('inline_keyboard' => array(array(array('text' => 'Entra nel sito', 'url' => sc_link_personale(sc_url_foto(), $id, $nome)))))));
 }
 
 function sc_tg_nel_gruppo($id) {
@@ -100,8 +177,8 @@ add_action('admin_init', function () {
 function sc_codice_login() {
     if (!sc_tg_pronto()) wp_send_json_error();
     $cod = bin2hex(random_bytes(16));
-    set_transient('sc_cod_' . $cod, 'attesa', 600);
-    setcookie('sc_accesso', $cod, array('expires' => time() + 600, 'path' => COOKIEPATH ? COOKIEPATH : '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax'));
+    set_transient('sc_cod_' . $cod, 'attesa', 1800);
+    setcookie('sc_accesso', $cod, array('expires' => time() + 1800, 'path' => COOKIEPATH ? COOKIEPATH : '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax'));
     wp_send_json_success('https://t.me/' . get_option('sc_tg_bot') . '?start=' . $cod);
 }
 add_action('wp_ajax_nopriv_sc_codice', 'sc_codice_login');
@@ -121,10 +198,10 @@ function sc_entra($tg, $nome) {
 }
 
 /* Link personale nei messaggi privati: vale 3 giorni e, dopo il primo uso, altri 10 minuti */
-function sc_link_personale($url, $chat) {
-    if (!get_user_by('login', 'tg_' . $chat)) return $url;
+function sc_link_personale($url, $chat, $nome = '') {
+    if ($nome === '' && !get_user_by('login', 'tg_' . $chat)) return $url;
     $t = bin2hex(random_bytes(16));
-    set_transient('sc_ent_' . md5($t), array('id' => (string) $chat, 'usato' => 0), 3 * DAY_IN_SECONDS);
+    set_transient('sc_ent_' . md5($t), array('id' => (string) $chat, 'nome' => sc_cod_emoji($nome), 'usato' => 0), 3 * DAY_IN_SECONDS);
     return add_query_arg('sc_ent', $t, $url);
 }
 add_action('template_redirect', function () {
@@ -135,8 +212,9 @@ add_action('template_redirect', function () {
         $k = 'sc_ent_' . md5($t);
         $d = get_transient($k);
         if (is_array($d) && sc_tg_nel_gruppo($d['id'])) {
-            if (!$d['usato']) set_transient($k, array('id' => $d['id'], 'usato' => 1), 10 * MINUTE_IN_SECONDS);
-            sc_entra($d['id'], '');
+            if (!$d['usato']) set_transient($k, array('usato' => 1) + $d, 10 * MINUTE_IN_SECONDS);
+            $id = sc_entra($d['id'], isset($d['nome']) ? $d['nome'] : '');
+            if ($id) update_user_meta($id, 'sc_tg_chat', $d['id']);
         }
     }
     wp_safe_redirect(remove_query_arg('sc_ent'));
@@ -151,7 +229,13 @@ add_action('template_redirect', function () {
 }, 2);
 
 /* Se la pagina mostra "Accedi" ma l'accesso c'e gia, era una copia vecchia: la ricarica */
-function sc_sono_dentro() { nocache_headers(); wp_send_json_success(sc_membro()); }
+function sc_sono_dentro() {
+    nocache_headers();
+    if (sc_membro()) wp_send_json_success(true);
+    $cod = isset($_COOKIE['sc_accesso']) && is_string($_COOKIE['sc_accesso']) ? $_COOKIE['sc_accesso'] : '';
+    $aperto = preg_match('/^[a-f0-9]{32}$/', $cod) && get_transient('sc_cod_' . $cod) !== false;
+    wp_send_json_success($aperto ? 'https://t.me/' . get_option('sc_tg_bot') . '?start=' . $cod : false);
+}
 add_action('wp_ajax_sc_sono', 'sc_sono_dentro');
 add_action('wp_ajax_nopriv_sc_sono', 'sc_sono_dentro');
 
@@ -162,8 +246,11 @@ function sc_verifica_login() {
     if ($s === 'attesa') { sc_tg_leggi(); wp_cache_delete('sc_cod_' . $cod, 'transient'); $s = get_transient('sc_cod_' . $cod); }
     if ($s === false) wp_send_json_error('scaduto');
     if (!is_array($s)) wp_send_json_success('attesa');
-    delete_transient('sc_cod_' . $cod);
+    /* Resta valido 10 minuti per lo stesso browser: se la pagina si chiude ora, la conferma non si perde */
+    $gia = !empty($s['fatto']);
+    set_transient('sc_cod_' . $cod, array('fatto' => 1) + $s, 600);
     if (!sc_tg_nel_gruppo($s['id'])) {
+        delete_transient('sc_cod_' . $cod);
         sc_tg_manda($s['id'], 'Non ti trovo nel gruppo della classe: chiedi a chi lo gestisce di aggiungerti, poi riprova dal sito.');
         wp_send_json_error('fuori');
     }
@@ -173,7 +260,7 @@ function sc_verifica_login() {
         if (!$id) wp_send_json_error('errore');
     }
     update_user_meta($id, 'sc_tg_chat', $s['id']);
-    sc_tg_manda($s['id'], 'Accesso riuscito: torna al sito. Ti avviserò qui quando qualcuno risponde ai tuoi commenti o scrive sotto le stesse foto.');
+    if (!$gia) sc_tg_manda($s['id'], 'Accesso riuscito: torna al sito. Ti avviserò qui quando qualcuno risponde ai tuoi commenti o scrive sotto le stesse foto.');
     wp_send_json_success('ok');
 }
 add_action('wp_ajax_nopriv_sc_verifica', 'sc_verifica_login');
@@ -189,19 +276,23 @@ function sc_script_accesso() {
     $gia = true;
     return <<<'HTML'
 <script>
-(function(){var x=document.querySelector('.sc-home .sc-accesso');if(!x)return;var u=new URL(location.href);if(u.searchParams.has('agg'))return;
-var f=new FormData();f.append('action','sc_sono');fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){if(r.data===true){u.searchParams.set('agg',Date.now());location.replace(u)}}).catch(function(){})})();
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.sc-entra');if(!b)return;
-var x=b.closest('.sc-accesso'),st=x.querySelector('.sc-esito'),inizio=Date.now(),occupato=false;b.disabled=true;
-function api(a){var f=new FormData();f.append('action',a);return fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()})}
-function fine(t){clearInterval(timer);st.textContent=t;b.disabled=false;b.hidden=false}
-var timer,m={scaduto:'Tempo scaduto: riprova.',fuori:'Non risulti nel gruppo Telegram della classe.',errore:'Qualcosa non ha funzionato: riprova.'};
-api('sc_codice').then(function(r){if(!r.success)throw 0;b.hidden=true;st.textContent='';
-var a=document.createElement('a');a.href=r.data;a.target='_blank';a.rel='noopener';a.className='sc-tasto';a.textContent='Apri Telegram';
+(function(){
+var m={scaduto:'Tempo scaduto: riprova.',fuori:'Non risulti nel gruppo Telegram della classe.',errore:'Qualcosa non ha funzionato: riprova.'};
+function api(x,a){var f=new FormData();f.append('action',a);return fetch(x.dataset.ajax,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()})}
+function aspetta(x,url){var b=x.querySelector('.sc-entra'),st=x.querySelector('.sc-esito'),inizio=Date.now(),occupato=false,timer;
+function fine(t){clearInterval(timer);document.removeEventListener('visibilitychange',prova);st.textContent=t;b.disabled=false;b.hidden=false}
+b.hidden=true;st.textContent='';
+var a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.className='sc-tasto';a.textContent='Apri Telegram';
 var s=document.createElement('span');s.textContent='Tocca Avvia nella chat del bot, poi torna qui: entri da solo.';s.style.cssText='display:block;margin-top:14px';st.append(a,s);
-function prova(){if(occupato||document.hidden)return;if(Date.now()-inizio>540000){fine(m.scaduto);return}occupato=true;
-api('sc_verifica').then(function(r){if(!r.success)fine(m[r.data]||m.errore);else if(r.data==='ok'){clearInterval(timer);st.textContent='Accesso riuscito…';location.reload()}}).catch(function(){}).then(function(){occupato=false})}
-timer=setInterval(prova,2500);document.addEventListener('visibilitychange',prova)}).catch(function(){fine(m.errore)})});
+function prova(){if(occupato||document.hidden)return;if(Date.now()-inizio>1740000){fine(m.scaduto);return}occupato=true;
+api(x,'sc_verifica').then(function(r){if(!r.success)fine(m[r.data]||m.errore);else if(r.data==='ok'){clearInterval(timer);st.textContent='Accesso riuscito…';location.reload()}}).catch(function(){}).then(function(){occupato=false})}
+timer=setInterval(prova,2500);document.addEventListener('visibilitychange',prova);prova()}
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.sc-entra');if(!b)return;var x=b.closest('.sc-accesso');b.disabled=true;
+api(x,'sc_codice').then(function(r){if(!r.success)throw 0;aspetta(x,r.data)}).catch(function(){x.querySelector('.sc-esito').textContent=m.errore;b.disabled=false})});
+/* Alla riapertura: se l'accesso c'e gia ricarica, se era rimasto a meta lo riprende */
+var x=document.querySelector('.sc-home .sc-accesso');
+if(x)api(x,'sc_sono').then(function(r){var u=new URL(location.href);if(r.data===true){if(!u.searchParams.has('agg')){u.searchParams.set('agg',Date.now());location.replace(u)}}else if(typeof r.data==='string'&&!x.querySelector('.sc-entra').disabled)aspetta(x,r.data)}).catch(function(){});
+})();
 </script>
 HTML;
 }
@@ -496,9 +587,9 @@ function sc_tg_impostazioni() {
     $gr = (array) get_option('sc_tg_gruppi', array());
     $sc = get_option('sc_tg_gruppo', '');
     $e = isset($_GET['tg']) && is_string($_GET['tg']) ? $_GET['tg'] : '';
-    $msg = array('token' => 'Token non valido: ricopialo da BotFather.', 'rete' => 'Il sito non riesce a contattare Telegram. Dimmelo: useremo un\'altra strada.', 'ok' => 'Salvato.', 'topic' => 'Topic collegato: il bot ci ha appena scritto un messaggio di prova.', 'notopic' => 'Non trovo il topic: scrivi /commenti@' . $bot . ' dentro il topic (non in Generale) e riprova.', 'nopost' => 'Trovato il topic, ma il bot non riesce a scriverci: controlla che non sia chiuso.', 'prova' => 'Prova inviata: guarda la chat con il bot.', 'inviato' => 'Messaggio inviato nel gruppo.', 'nochat' => 'Prima collega le tue notifiche al punto 3.', 'testo' => 'Scrivi un messaggio (massimo 3500 caratteri).', 'errore' => 'Telegram ha rifiutato il messaggio: controlla che il bot sia ancora nel gruppo e possa scrivere.', 'vuoto' => 'Nessun gruppo trovato: scrivi nel gruppo /start@' . $bot . ' e poi riprova.'); ?>
+    $msg = array('token' => 'Token non valido: ricopialo da BotFather.', 'rete' => 'Il sito non riesce a contattare Telegram. Dimmelo: useremo un\'altra strada.', 'ok' => 'Salvato.', 'risposte' => 'Risposte attive: prova a scrivere /accesso@' . $bot . ' nel gruppo.', 'norisposte' => 'Telegram non ha accettato il collegamento: mandami questa schermata.', 'topic' => 'Topic collegato: il bot ci ha appena scritto un messaggio di prova.', 'notopic' => 'Non trovo il topic: scrivi /commenti@' . $bot . ' dentro il topic (non in Generale) e riprova.', 'nopost' => 'Trovato il topic, ma il bot non riesce a scriverci: controlla che non sia chiuso.', 'prova' => 'Prova inviata: guarda la chat con il bot.', 'inviato' => 'Messaggio inviato nel gruppo.', 'nochat' => 'Prima collega le tue notifiche al punto 3.', 'testo' => 'Scrivi un messaggio (massimo 3500 caratteri).', 'errore' => 'Telegram ha rifiutato il messaggio: controlla che il bot sia ancora nel gruppo e possa scrivere.', 'vuoto' => 'Nessun gruppo trovato: scrivi nel gruppo /start@' . $bot . ' e poi riprova.'); ?>
 <hr><h2 id="sc-telegram">Telegram: accesso, commenti e notifiche</h2>
-<?php if (isset($msg[$e])) echo '<div class="notice inline notice-' . (in_array($e, array('ok', 'prova', 'inviato', 'topic'), true) ? 'success' : 'error') . '"><p>' . esc_html($msg[$e]) . '</p></div>'; ?>
+<?php if (isset($msg[$e])) echo '<div class="notice inline notice-' . (in_array($e, array('ok', 'prova', 'inviato', 'topic', 'risposte'), true) ? 'success' : 'error') . '"><p>' . esc_html($msg[$e]) . '</p></div>'; ?>
 <form method="post" action="<?php echo $azione; ?>"><input type="hidden" name="action" value="sc_tg_token"><?php wp_nonce_field('sc_tg'); ?>
 <p><strong>1. Bot</strong>: <?php echo $bot ? 'collegato a @' . esc_html($bot) : 'non collegato'; ?></p>
 <p><label for="sc_token">Token di BotFather</label><br><input type="password" id="sc_token" name="token" autocomplete="off" style="width:100%;max-width:420px;font-size:16px" placeholder="<?php echo $bot ? 'già salvato, scrivi solo per cambiarlo' : ''; ?>"></p>
@@ -510,6 +601,12 @@ function sc_tg_impostazioni() {
 <?php foreach ($gr as $id => $t) echo '<p><label><input type="radio" name="gruppo" value="' . esc_attr($id) . '"' . checked((string) $id, $sc, false) . '> ' . esc_html(sc_dec_emoji($t)) . '</label></p>'; ?>
 <p><label><input type="checkbox" name="privato" value="1" <?php checked(get_option('sc_privato', '1'), '1'); ?>> Album visibili solo a chi ha fatto l'accesso</label></p>
 <p><label><input type="checkbox" name="riassunto" value="1" <?php checked(get_option('sc_riassunto', '1'), '1'); ?>> Riepilogo dei nuovi commenti nel gruppo, la sera</label></p>
+<h4>Risposte del bot</h4>
+<?php if (get_option('sc_tg_webhook', '') !== '') { ?><p><strong>Attive</strong>: chi scrive <code>/accesso@<?php echo esc_html($bot); ?></code> nel gruppo riceve la guida con il pulsante per entrare.</p>
+<p><button class="button" name="risposte" value="spegni">Spegni le risposte</button></p>
+<?php } else { ?><p>Il bot può spiegare come entrare a chi scrive <code>/accesso@<?php echo esc_html($bot); ?></code>.</p>
+<?php if (get_option('sc_webhook_errore')) echo '<p>Si erano spente da sole: Telegram non raggiungeva il sito (' . esc_html(get_option('sc_webhook_errore')) . ').</p>'; ?>
+<p><button class="button" name="risposte" value="accendi">Attiva le risposte</button></p><?php } ?>
 <h4 id="sc-topic">Topic dei commenti</h4>
 <?php if (sc_topic()) { ?><p><strong>Attivo</strong>: commenti e reazioni vengono scritti nel topic. In privato arrivano solo tag e risposte, e il riepilogo serale è spento.</p>
 <p><label><input type="checkbox" name="muto" value="1" <?php checked(get_option('sc_topic_muto', '1'), '1'); ?>> Senza suono</label></p>
@@ -537,7 +634,7 @@ sc_tg_admin('sc_tg_token', function () {
     if (!$r || empty($r['ok'])) { update_option('sc_tg_token', $prima, false); return $r ? 'token' : 'rete'; }
     if (get_option('sc_tg_bot') !== $r['result']['username']) foreach (array('sc_tg_offset', 'sc_tg_gruppi', 'sc_tg_gruppo') as $o) delete_option($o);
     update_option('sc_tg_bot', $r['result']['username']);
-    sc_tg('deleteWebhook');
+    sc_webhook_spegni();
     return 'ok';
 });
 sc_tg_admin('sc_tg_cerca', function () {
@@ -549,6 +646,11 @@ sc_tg_admin('sc_tg_scelte', function () {
     if (isset(((array) get_option('sc_tg_gruppi', array()))[$g])) update_option('sc_tg_gruppo', $g);
     update_option('sc_privato', isset($_POST['privato']) ? '1' : '0');
     if (!isset($_POST['privato']) && get_option('sc_chiave', '') !== '') sc_togli_blocco();
+    if (isset($_POST['risposte'])) {
+        if ($_POST['risposte'] === 'spegni') { sc_webhook_spegni(); return 'ok'; }
+        delete_option('sc_webhook_errore');
+        return sc_webhook_accendi() ? 'risposte' : 'norisposte';
+    }
     if (sc_topic()) {
         update_option('sc_topic_muto', isset($_POST['muto']) ? '1' : '0');
         if (isset($_POST['via_topic'])) delete_option('sc_topic');

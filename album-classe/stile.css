@@ -191,3 +191,5 @@ html:has(.sc-visore[open]) { overflow: hidden; }
 .sc-visore button:focus { outline: none; box-shadow: none; }
 .sc-visore button:focus-visible { outline: 2px solid #F5D76E; outline-offset: 2px; }
 .sc-visore .sc-x:focus-visible { outline: none; }
+
+.sc-home .sc-accesso:has(+ .sc-griglia), .sc-home .sc-accesso:has(+ script + .sc-griglia) { margin: 0 0 28px; }
