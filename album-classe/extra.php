@@ -266,5 +266,39 @@ add_action('wp_footer', function () {
         $p = get_page_by_path($slug);
         if ($p && $p->post_status === 'publish') $h .= '<a href="' . esc_url(get_permalink($p)) . '"' . (is_page($p->ID) ? ' aria-current="page"' : '') . '>' . esc_html(get_the_title($p)) . '</a>';
     }
+    $pr = (int) get_option('wp_page_for_privacy_policy');
+    if ($pr && get_post_status($pr) === 'publish') $h .= '<a href="' . esc_url(get_permalink($pr)) . '"' . (is_page($pr) ? ' aria-current="page"' : '') . '>Privacy</a>';
     echo '<nav class="sc-piede" aria-label="Pagine del sito">' . $h . '</nav><script>(function(){var f=document.getElementById("footer"),n=document.querySelector(".sc-piede");if(f&&n)f.prepend(n)})();</script>';
 }, 5);
+
+/* ---------- [sc_privacy telegram="nomeutente"] ---------- */
+
+add_shortcode('sc_privacy', function ($a) {
+    $a = shortcode_atts(array('telegram' => ''), $a);
+    $u = ltrim(trim($a['telegram']), '@');
+    $chi = preg_match('/^\w{4,32}$/', $u) ? 'a Morgan su Telegram: <a href="https://t.me/' . $u . '">@' . $u . '</a>' : 'a Morgan nel gruppo Telegram della classe';
+    $sezioni = array(
+        'Vuoi togliere qualcosa?' => array('Se una foto, un video o un commento non ti va, scrivi ' . $chi . '. Viene tolto, senza bisogno di spiegare perché. Puoi anche chiedere quali dati ci sono su di te, correggerli o far cancellare il tuo accesso.'),
+        'Che cosa salva il sito' => array(
+            'Se entri con Telegram: il nome che usi lì e il codice numerico del tuo account, che serve a riconoscerti e a mandarti le notifiche. Il numero di telefono non viene chiesto né salvato.',
+            'I tuoi commenti e le tue reazioni alle foto, con la data. I commenti puoi eliminarli da solo.',
+            'Le firme del guestbook: nome, messaggio, data e indirizzo IP, che serve contro lo spam e non viene mostrato.' . (class_exists('Akismet') && get_option('wordpress_api_key') ? ' I messaggi vengono controllati dal servizio antispam Akismet.' : ''),
+        ),
+        'Chi può vedere' => array(
+            sc_privato() ? 'Foto, commenti e reazioni: solo chi è nel gruppo Telegram della classe e ha fatto l\'accesso.' : 'Le foto sono visibili a chi visita il sito. Commenti e reazioni solo a chi ha fatto l\'accesso.',
+            'Video e guestbook: chiunque visiti il sito. Nel guestbook non scrivere dati personali tuoi o di altri.',
+        ),
+        'Cookie e servizi esterni' => array(
+            'Il sito usa i cookie che servono a tenerti collegato: durano 60 giorni.',
+            'Accesso e notifiche passano da Telegram: il testo dei nuovi commenti viene inviato in privato a chi segue la stessa foto. Per non riceverli più, blocca il bot.',
+            'Le miniature dei video arrivano da YouTube, e il video parte solo quando lo tocchi. Il sito è ospitato da Altervista. Questi servizi seguono le proprie regole sulla privacy.',
+        ),
+        'Per quanto tempo' => array('Finché il sito resta online, o finché non chiedi di togliere i tuoi dati.'),
+    );
+    $h = '<div class="sc-home sc-pagina sc-privacy alignfull"><div class="sc-sezione"><h1>Privacy</h1><p class="sc-motto">In breve: questo è il sito di una classe, non vende niente e non fa pubblicità con i tuoi dati.</p>';
+    foreach ($sezioni as $t => $righe) {
+        $h .= '<h2>' . esc_html($t) . '</h2>';
+        foreach ($righe as $r) $h .= '<p>' . $r . '</p>';
+    }
+    return $h . '</div></div>';
+});
