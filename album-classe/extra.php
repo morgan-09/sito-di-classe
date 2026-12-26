@@ -290,7 +290,7 @@ add_shortcode('sc_privacy', function ($a) {
         ),
         'Cookie e servizi esterni' => array(
             'Il sito usa i cookie che servono a tenerti collegato: durano 60 giorni.',
-            'Accesso e notifiche passano da Telegram: il testo dei nuovi commenti viene inviato in privato a chi segue la stessa foto. Per non riceverli più, blocca il bot.',
+            'Accesso e notifiche passano da Telegram: il testo dei nuovi commenti viene inviato ' . (sc_topic() ? 'nel gruppo della classe, e in privato a chi viene taggato o segue la stessa foto' : 'in privato a chi segue la stessa foto') . '. Per non ricevere più messaggi privati, blocca il bot.',
             'Le miniature dei video arrivano da YouTube, e il video parte solo quando lo tocchi. Il sito è ospitato da Altervista. Questi servizi seguono le proprie regole sulla privacy.',
         ),
         'Per quanto tempo' => array('Finché il sito resta online, o finché non chiedi di togliere i tuoi dati.'),
