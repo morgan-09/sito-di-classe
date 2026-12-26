@@ -131,9 +131,9 @@ add_action('admin_menu', function () {
 <?php if (isset($_GET['importati'])) { $n = (int) $_GET['importati'];
     echo '<div class="notice notice-' . ($n < 0 ? 'error' : 'success') . '"><p>' . ($n < 0 ? 'Il sito non riesce a leggere la playlist da YouTube: incolla i link a mano.' : 'Video aggiunti: ' . $n) . '</p></div>'; } ?>
 <h2>Pagine</h2>
-<?php foreach (array('video' => 'Video', 'guestbook' => 'Guestbook') as $slug => $t) { $p = get_page_by_path($slug);
+<?php foreach (array('video' => 'Video', 'cene' => 'Cene', 'guestbook' => 'Guestbook') as $slug => $t) { $p = get_page_by_path($slug);
     echo '<p>' . $t . ': ' . ($p ? '<a href="' . esc_url(get_permalink($p)) . '">apri la pagina</a>' : 'non ancora creata') . '</p>'; } ?>
-<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_pagine"><?php wp_nonce_field('sc_pagine'); submit_button('Crea le pagine mancanti', 'secondary'); ?></form>
+<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_pagine"><?php wp_nonce_field('sc_pagine'); submit_button('Crea le pagine mancanti e aggiungile al menu', 'secondary'); ?></form>
 <hr><h2 id="sc-album">Album</h2>
 <?php if (isset($_GET['album'])) echo '<div class="notice inline notice-success"><p>Album aggiornati.</p></div>'; ?>
 <p>Togli la spunta agli album da nascondere. Le foto restano nelle cartelle e puoi rimetterli quando vuoi.</p>
@@ -148,9 +148,19 @@ submit_button('Salva gli album', 'primary', 'salva_album', false); ?></form>
 add_action('admin_post_sc_pagine', function () {
     if (!current_user_can('manage_options')) wp_die('Non consentito');
     check_admin_referer('sc_pagine');
-    foreach (array('video' => 'Video', 'guestbook' => 'Guestbook') as $slug => $t)
+    foreach (array('video' => 'Video', 'cene' => 'Cene', 'guestbook' => 'Guestbook') as $slug => $t)
         if (!get_page_by_path($slug)) wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_title' => $t, 'post_name' => $slug, 'comment_status' => 'closed',
             'post_content' => "<!-- wp:shortcode -->\n[sc_$slug]\n<!-- /wp:shortcode -->"));
+    /* Le aggiunge anche ai menu dove c'e gia la pagina delle foto */
+    $foto = url_to_postid(sc_url_foto());
+    foreach ($foto ? wp_get_nav_menus() : array() as $menu) {
+        $voci = array_map('intval', wp_list_pluck((array) wp_get_nav_menu_items($menu->term_id), 'object_id'));
+        if (!in_array($foto, $voci, true)) continue;
+        foreach (array('video', 'cene', 'guestbook') as $slug) {
+            $p = get_page_by_path($slug);
+            if ($p && !in_array((int) $p->ID, $voci, true)) wp_update_nav_menu_item($menu->term_id, 0, array('menu-item-object-id' => $p->ID, 'menu-item-object' => 'page', 'menu-item-type' => 'post_type', 'menu-item-status' => 'publish'));
+        }
+    }
     wp_safe_redirect(admin_url('options-general.php?page=sito-di-classe'));
     exit;
 });
@@ -262,7 +272,7 @@ add_action('admin_post_sc_album_visibili', function () {
 
 add_action('wp_footer', function () {
     $h = '<a href="' . esc_url(home_url('/')) . '"' . (is_front_page() ? ' aria-current="page"' : '') . '>Home</a>';
-    foreach (array('foto', 'video', 'guestbook') as $slug) {
+    foreach (array('foto', 'video', 'cene', 'guestbook') as $slug) {
         $p = get_page_by_path($slug);
         if ($p && $p->post_status === 'publish') $h .= '<a href="' . esc_url(get_permalink($p)) . '"' . (is_page($p->ID) ? ' aria-current="page"' : '') . '>' . esc_html(get_the_title($p)) . '</a>';
     }
@@ -282,10 +292,11 @@ add_shortcode('sc_privacy', function ($a) {
         'Che cosa salva il sito' => array(
             'Se entri con Telegram: il nome che usi lì e il codice numerico del tuo account, che serve a riconoscerti e a mandarti le notifiche. Il numero di telefono non viene chiesto né salvato.',
             'I tuoi commenti e le tue reazioni alle foto, con la data. I commenti puoi eliminarli da solo.',
+            'Le cene che proponi, le date che voti e se ci sarai, anche quando rispondi dai pulsanti in Telegram.',
             'Le firme del guestbook: nome, messaggio, data e indirizzo IP, che serve contro lo spam e non viene mostrato.' . (class_exists('Akismet') && get_option('wordpress_api_key') ? ' I messaggi vengono controllati dal servizio antispam Akismet.' : ''),
         ),
         'Chi può vedere' => array(
-            sc_privato() ? 'Foto, commenti e reazioni: solo chi è nel gruppo Telegram della classe e ha fatto l\'accesso.' : 'Le foto sono visibili a chi visita il sito. Commenti e reazioni solo a chi ha fatto l\'accesso.',
+            sc_privato() ? 'Foto, commenti, reazioni e cene: solo chi è nel gruppo Telegram della classe e ha fatto l\'accesso.' : 'Le foto sono visibili a chi visita il sito. Commenti e reazioni solo a chi ha fatto l\'accesso.',
             'Video e guestbook: chiunque visiti il sito. Nel guestbook non scrivere dati personali tuoi o di altri.',
         ),
         'Cookie e servizi esterni' => array(
