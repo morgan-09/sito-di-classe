@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 3.3
+ * Version: 3.4
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -123,9 +123,30 @@ function sc_album_avviso() {
         : '<p>Album in arrivo.</p>';
 }
 
+/* Indirizzo della pagina con le foto: quella indicata, se esiste, altrimenti quella pubblicata che contiene [sc_galleria] */
+function sc_url_foto($scelta = '') {
+    foreach (array_unique(array_filter(array($scelta, 'foto', 'album'))) as $slug) {
+        $p = get_page_by_path($slug);
+        if ($p && $p->post_status === 'publish' && has_shortcode($p->post_content, 'sc_galleria')) return get_permalink($p);
+    }
+    foreach (get_pages() as $p) if (has_shortcode($p->post_content, 'sc_galleria')) return get_permalink($p);
+    return home_url('/foto/');
+}
+
+/* I vecchi link /album/?foto=... portano alla pagina giusta */
+add_action('template_redirect', function () {
+    if (!is_404() || !isset($_GET['foto']) || !is_string($_GET['foto'])) return;
+    $arg = array('foto' => rawurlencode(wp_unslash($_GET['foto'])));
+    if (isset($_GET['n']) && is_string($_GET['n'])) $arg['n'] = rawurlencode(wp_unslash($_GET['n']));
+    $u = sc_url_foto();
+    if (untrailingslashit((string) wp_parse_url($u, PHP_URL_PATH)) === untrailingslashit((string) wp_parse_url(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '', PHP_URL_PATH))) return;
+    wp_safe_redirect(add_query_arg($arg, $u));
+    exit;
+}, 0);
+
 /* [sc_album]  opzioni: solo="a,b" escludi="c" titoli="a=Titolo" pagina="album" */
 function sc_album_griglia($a) {
-    $a = shortcode_atts(array('solo' => '', 'escludi' => '', 'titoli' => '', 'pagina' => 'album'), $a);
+    $a = shortcode_atts(array('solo' => '', 'escludi' => '', 'titoli' => '', 'pagina' => ''), $a);
     $album = sc_album_elenco();
     $lista = function ($s) { return array_filter(array_map('trim', explode(',', $s)), 'strlen'); };
     if ($a['solo'] !== '') $album = array_values(array_intersect($lista($a['solo']), $album));
@@ -133,8 +154,7 @@ function sc_album_griglia($a) {
     $album = array_diff($album, $lista($a['escludi']));
     if (!$album) return sc_album_avviso();
     $titoli = sc_album_leggi_titoli($a['titoli']);
-    $pag = get_page_by_path($a['pagina']);
-    $base = $pag ? get_permalink($pag) : home_url('/' . $a['pagina'] . '/');
+    $base = sc_url_foto($a['pagina']);
     $h = '<div class="sc-griglia">';
     foreach ($album as $c) {
         $foto = sc_album_foto($c);
