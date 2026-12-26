@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 3.4
+ * Version: 3.5
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -180,11 +180,11 @@ function sc_album_galleria($a) {
     }
     $foto = sc_album_foto($c);
     $mini = sc_album_miniature($c);
-    $conti = sc_membro() ? sc_conteggi($c) : array();
+    $conti = sc_membro() ? sc_segnali($c) : array();
     $t = sc_album_titolo($c, $titoli);
     $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto">' . count($foto) . ' foto</p><div class="sc-miniature">';
     foreach ($foto as $i => $f) {
-        $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_album_mini_url($c, $f, $mini)) . '">' . (isset($conti[$c . '/' . $f]) ? '<span class="sc-bolla">💬 ' . $conti[$c . '/' . $f] . '</span>' : '') . '</a>';
+        $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_album_mini_url($c, $f, $mini)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
     $invito = sc_tg_pronto() && !sc_membro() ? sc_riquadro_accesso('Vuoi commentare? Entra con il tuo Telegram.') : '';
     return $h . '</div>' . $invito . '</div></div>' . sc_album_visore($c);

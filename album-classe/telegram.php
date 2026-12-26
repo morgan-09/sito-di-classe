@@ -295,6 +295,13 @@ add_action('wp_ajax_sc_piace', function () {
     $d = array('foto' => $f, 'utente' => get_current_user_id());
     /* Stessa reazione: la toglie. Un'altra: la sostituisce. */
     if (!$wpdb->delete(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'))) $wpdb->replace(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'));
+    if (sc_topic()) {
+        $k = 'sc_codar_' . $d['utente'];
+        $coda = get_transient($k);
+        $coda = is_array($coda) ? $coda : array();
+        $coda[$f] = 1;
+        set_transient($k, $coda, HOUR_IN_SECONDS);
+    }
     wp_send_json_success(sc_stato_foto($f));
 });
 
@@ -358,6 +365,51 @@ add_action('wp_ajax_sc_commenta', function () {
     wp_send_json_success(sc_stato_foto($f));
 });
 
+/* Reazioni nel topic: un messaggio per persona e album, che si aggiorna per mezz'ora invece di ripetersi */
+function sc_avvisa_reazioni($io, $nome) {
+    global $wpdb;
+    $coda = get_transient('sc_codar_' . $io);
+    delete_transient('sc_codar_' . $io);
+    $topic = sc_topic();
+    if (!$topic || !is_array($coda)) return;
+    $album = array();
+    foreach (array_keys($coda) as $f) $album[strtok($f, '/')][] = $f;
+    $tutte = sc_reazioni();
+    $gruppo = get_option('sc_tg_gruppo');
+    foreach ($album as $c => $foto) {
+        $k = 'sc_reaz_' . $io . '_' . md5($c);
+        $m = get_transient($k);
+        if (!is_array($m) || $m['topic'] !== $topic || $m['da'] < time() - 30 * MINUTE_IN_SECONDS) $m = array('id' => 0, 'da' => time(), 'topic' => $topic, 'foto' => array());
+        foreach ($foto as $f) {
+            $tipo = $wpdb->get_var($wpdb->prepare('SELECT tipo FROM ' . sc_tab('piace') . ' WHERE foto=%s AND utente=%d', $f, $io));
+            unset($m['foto'][$f]);
+            if ($tipo && isset($tutte[$tipo])) $m['foto'][$f] = $tipo;
+        }
+        $n = count($m['foto']);
+        if (!$n) {
+            if ($m['id']) sc_tg('deleteMessage', array('chat_id' => $gruppo, 'message_id' => $m['id']));
+            delete_transient($k);
+            continue;
+        }
+        $somma = array_count_values($m['foto']);
+        arsort($somma);
+        $faccine = array();
+        foreach ($somma as $t => $q) $faccine[] = $tutte[$t][0] . ($n > 1 ? ' ' . $q : '');
+        $titolo = sc_album_titolo($c);
+        $dati = array('chat_id' => $gruppo, 'link_preview_options' => array('is_disabled' => true),
+            'text' => $n === 1 ? $faccine[0] . ' ' . $nome . " ha reagito a una foto\n📷 " . $titolo : $nome . ' ha reagito a ' . $n . " foto\n📷 " . $titolo . "\n" . implode('   ', $faccine),
+            'reply_markup' => array('inline_keyboard' => array(array($n === 1 ? array('text' => 'Vedi la foto', 'url' => sc_link_foto(key($m['foto']))) : array('text' => "Vedi l'album", 'url' => add_query_arg('foto', rawurlencode($c), sc_url_foto()))))));
+        $r = $m['id'] ? sc_tg('editMessageText', $dati + array('message_id' => $m['id'])) : null;
+        $uguale = $r && empty($r['ok']) && isset($r['description']) && strpos($r['description'], 'not modified') !== false;
+        /* Se Telegram non risponde alla modifica non si manda un doppione */
+        if (!$m['id'] || ($r && empty($r['ok']) && !$uguale)) {
+            $r = sc_tg('sendMessage', $dati + array('message_thread_id' => $topic, 'disable_notification' => get_option('sc_topic_muto', '1') === '1'));
+            $m['id'] = $r && !empty($r['ok']) && isset($r['result']['message_id']) ? (int) $r['result']['message_id'] : 0;
+        }
+        set_transient($k, $m, HOUR_IN_SECONDS);
+    }
+}
+
 add_action('wp_ajax_sc_avvisa', function () {
     if (!sc_membro() || !check_ajax_referer('sc_foto', 'n', false)) wp_send_json_error('accesso', 403);
     ignore_user_abort(true);
@@ -366,6 +418,7 @@ add_action('wp_ajax_sc_avvisa', function () {
     delete_transient('sc_coda_' . $io);
     $nome = sc_nome_utente($io);
     $frase = array("💬 $nome ha commentato una foto di ", "💬 $nome ha risposto al tuo commento su una foto di ", "👉 $nome ti ha taggato in una foto di ");
+    sc_avvisa_reazioni($io, $nome);
     if (is_array($coda)) foreach ($coda as $c) {
         $testo = mb_substr(sc_tag_in_nomi(sc_dec_emoji($c['testo'])), 0, 300);
         $t = sc_topic();
@@ -384,6 +437,22 @@ add_action('wp_ajax_sc_avvisa', function () {
 function sc_link_foto($f) {
     $p = explode('/', $f, 2);
     return add_query_arg(array('foto' => rawurlencode($p[0]), 'n' => rawurlencode($p[1])), sc_url_foto());
+}
+
+/* Segnali sulle miniature: reazioni a sinistra, commenti a destra */
+function sc_segnali($cartella) {
+    global $wpdb;
+    $r = array();
+    foreach (sc_conteggi($cartella) as $f => $q) $r[$f]['c'] = $q;
+    $tutte = sc_reazioni();
+    foreach ($wpdb->get_results($wpdb->prepare('SELECT foto, tipo, COUNT(*) q FROM ' . sc_tab('piace') . ' WHERE foto LIKE %s GROUP BY foto, tipo ORDER BY q DESC, tipo', $wpdb->esc_like($cartella . '/') . '%')) as $x)
+        if (isset($tutte[$x->tipo])) $r[$x->foto]['r'][$tutte[$x->tipo][0]] = (int) $x->q;
+    return array_map(function ($s) {
+        $h = '';
+        if (!empty($s['r'])) { $n = array_sum($s['r']); $h .= '<span class="sc-bolla sc-bolla-r">' . implode('', array_slice(array_keys($s['r']), 0, 3)) . ($n > 1 ? ' ' . $n : '') . '</span>'; }
+        if (!empty($s['c'])) $h .= '<span class="sc-bolla sc-bolla-c">💬 ' . $s['c'] . '</span>';
+        return $h;
+    }, $r);
 }
 
 /* Numero di commenti per ogni foto di un album */
@@ -442,7 +511,7 @@ function sc_tg_impostazioni() {
 <p><label><input type="checkbox" name="privato" value="1" <?php checked(get_option('sc_privato', '1'), '1'); ?>> Album visibili solo a chi ha fatto l'accesso</label></p>
 <p><label><input type="checkbox" name="riassunto" value="1" <?php checked(get_option('sc_riassunto', '1'), '1'); ?>> Riepilogo dei nuovi commenti nel gruppo, la sera</label></p>
 <h4 id="sc-topic">Topic dei commenti</h4>
-<?php if (sc_topic()) { ?><p><strong>Attivo</strong>: ogni commento viene scritto nel topic. In privato arrivano solo tag e risposte, e il riepilogo serale è spento.</p>
+<?php if (sc_topic()) { ?><p><strong>Attivo</strong>: commenti e reazioni vengono scritti nel topic. In privato arrivano solo tag e risposte, e il riepilogo serale è spento.</p>
 <p><label><input type="checkbox" name="muto" value="1" <?php checked(get_option('sc_topic_muto', '1'), '1'); ?>> Senza suono</label></p>
 <p><label><input type="checkbox" name="via_topic" value="1"> Smetti di scrivere nel topic</label></p>
 <?php } else { ?><p>Per avere ogni commento in un topic del gruppo: crea il topic, scrivici <code>/commenti@<?php echo esc_html($bot); ?></code>, poi tocca qui.</p>

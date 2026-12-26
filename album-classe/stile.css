@@ -183,3 +183,11 @@ html:has(.sc-visore[open]) { overflow: hidden; }
 .sc-visore form { align-items: flex-end; }
 .sc-visore form button { min-height: 46px; }
 .sc-visore form button:disabled, .sc-home .sc-modulo button:disabled { background: #6F8A7E !important; color: #10201B !important; opacity: 1; }
+
+/* Segnali sulle miniature */
+.sc-home .sc-bolla { bottom: 5px; padding: 2px 7px; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.sc-home .sc-bolla-r { left: 5px; right: auto; }
+.sc-home .sc-bolla-c { right: 5px; left: auto; }
+.sc-visore button:focus { outline: none; box-shadow: none; }
+.sc-visore button:focus-visible { outline: 2px solid #F5D76E; outline-offset: 2px; }
+.sc-visore .sc-x:focus-visible { outline: none; }
