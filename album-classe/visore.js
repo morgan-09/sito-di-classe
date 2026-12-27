@@ -49,11 +49,13 @@ function avvisaTraPoco(){clearTimeout(attesaAvviso);attesaAvviso=setTimeout(avvi
 document.addEventListener('visibilitychange',function(){if(document.hidden&&attesaAvviso)avvisa()});
 function rispondi(id,nome){padre=id;q('.sc-a').textContent=id?'Rispondi a '+nome+'  ×':'';q('.sc-a').hidden=!id;if(id)q('textarea').focus()}
 function reazioni(r,mia){var chi=[];v.querySelectorAll('.sc-reazioni button').forEach(function(b){var n=r[b.dataset.t]||[];b.setAttribute('aria-pressed',b.dataset.t===mia);b.querySelector('b').textContent=n.length||'';if(n.length)chi.push(b.dataset.e+' '+n.join(', '))});q('.sc-chi').textContent=chi.join('   ')}
+/* 26/12/2026 19:20 -> 26/12, 19:20 se e di quest'anno */
+function quando(s){var k=/^(\d\d\/\d\d)\/(\d{4}) (.+)$/.exec(s);return k?(+k[2]===new Date().getFullYear()?k[1]:k[1]+'/'+k[2])+', '+k[3]:s}
 function disegna(d){avviso('');reazioni(d.reazioni,d.mia);
 var li=q('.sc-lista-commenti');li.textContent='';if(!d.commenti.length)li.append(el('p','sc-vuoto','Nessun commento: scrivi il primo.'));
 function corpo(o){var p=el('p'),r=/@\[(\d+)\]/g,i=0,k;while((k=r.exec(o.testo))){p.append(o.testo.slice(i,k.index),el('span','sc-tag','@'+(o.tag[k[1]]||'?')));i=r.lastIndex}p.append(o.testo.slice(i));return p}
-function riga(o,sotto){var r=el('div','sc-commento'+(sotto?' sc-sotto':''));r.dataset.id=o.id;var t=el('div','sc-corpo');r.append(t);t.append(corpo(o));
-var a=el('div','sc-azioni'),b=el('button','','Rispondi');a.append(el('strong','',o.nome),el('time','',o.data),b);b.type='button';b.onclick=function(){rispondi(o.id,o.nome)};
+function riga(o,sotto){var r=el('div','sc-commento'+(sotto?' sc-sotto':''));r.dataset.id=o.id;var t=el('div','sc-corpo');r.append(t);var te=el('div','sc-firma');te.append(el('strong','',o.nome),el('time','',quando(o.data)));t.append(te,corpo(o));
+var a=el('div','sc-azioni'),b=el('button','','Rispondi');a.append(b);b.type='button';b.onclick=function(){rispondi(o.id,o.nome)};
 if(o.mio){var z=el('button','','Elimina');z.type='button';z.onclick=function(){if(z.dataset.si)api('sc_elimina',{id:o.id});else{z.dataset.si=1;z.textContent='Tocca ancora per eliminare'}};a.append(z)}t.append(a);li.append(r)}
 d.commenti.forEach(function(o){if(o.padre)return;riga(o);d.commenti.forEach(function(p){if(p.padre===o.id)riga(p,true)})})}
 v.querySelectorAll('.sc-reazioni button').forEach(function(b){b.onclick=function(){api('sc_piace',{t:b.dataset.t}).then(avvisaTraPoco)}});
