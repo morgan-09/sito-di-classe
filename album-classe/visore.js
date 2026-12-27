@@ -1,7 +1,7 @@
 (function(){
 var v=document.querySelector('.sc-visore'),l=[].slice.call(document.querySelectorAll('.sc-miniature a')),g=v.querySelector('.sc-grande'),n=0,padre=0,giro=0,q=function(s){return v.querySelector(s)},soc=v.dataset.ajax;
 if(!v.showModal)return;
-function m(i){azzera();n=(i+l.length)%l.length;g.src=l[n].href;g.alt=l[n].querySelector('img').alt;q('.sc-conta').textContent=(n+1)+' / '+l.length;if(soc){rispondi(0);q('.sc-lista-commenti').textContent='';reazioni({},'');api('sc_stato')}}
+function m(i){azzera();v.scrollTop=0;n=(i+l.length)%l.length;g.src=l[n].href;g.alt=l[n].querySelector('img').alt;q('.sc-conta').textContent=(n+1)+' / '+l.length;if(soc){rispondi(0);q('.sc-lista-commenti').textContent='';reazioni({},'');api('sc_stato')}}
 g.addEventListener('load',function(){if(g.naturalWidth)v.style.setProperty('--r',g.naturalWidth/g.naturalHeight)});
 function apri(i){m(i);if(!v.open)v.showModal()}
 l.forEach(function(a,i){a.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();apri(i)})});
@@ -15,7 +15,8 @@ function limita(){var W=palco.clientWidth,H=palco.clientHeight,k=g.naturalWidth?
 function mostraZoom(dolce){limita();g.style.transition=dolce?'transform .2s':'none';g.style.transform=z===1?'':'translate('+tx+'px,'+ty+'px) scale('+z+')'}
 function zooma(nz,cx,cy,dolce){nz=Math.max(1,Math.min(6,nz));var r=palco.getBoundingClientRect(),px=cx-r.left-r.width/2,py=cy-r.top-r.height/2;tx=px-(px-tx)*nz/z;ty=py-(py-ty)*nz/z;z=nz;if(z===1)tx=ty=0;mostraZoom(dolce)}
 function azzera(){z=1;tx=ty=0;mostraZoom(false)}
-function tutta(si){if(si&&document.activeElement&&/TEXTAREA/.test(document.activeElement.tagName))document.activeElement.blur();v.classList.toggle('sc-tutta',si);azzera();if(si&&aiuto){aiuto.classList.remove('sc-via');clearTimeout(aiuto.t);aiuto.t=setTimeout(function(){aiuto.classList.add('sc-via')},2500)}}
+var salvo=0;
+function tutta(si){if(si&&!pieno())salvo=v.scrollTop;if(si&&document.activeElement&&/TEXTAREA/.test(document.activeElement.tagName))document.activeElement.blur();var era=pieno();v.classList.toggle('sc-tutta',si);if(era&&!si)v.scrollTop=salvo;azzera();if(si&&aiuto){aiuto.classList.remove('sc-via');clearTimeout(aiuto.t);aiuto.t=setTimeout(function(){aiuto.classList.add('sc-via')},2500)}}
 function centro(){var a=Array.from(dita.values());return{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1}}
 palco.addEventListener('pointerdown',function(e){if(e.target.closest('button')||(e.pointerType==='mouse'&&e.button))return;try{palco.setPointerCapture(e.pointerId)}catch(_){}
 dita.set(e.pointerId,{x:e.clientX,y:e.clientY});if(dita.size===1){mosso=false;inizio={x:e.clientX,y:e.clientY,t:Date.now()}}else{mosso=true;inizio=null}});
@@ -51,7 +52,7 @@ function reazioni(r,mia){var chi=[];v.querySelectorAll('.sc-reazioni button').fo
 function disegna(d){avviso('');reazioni(d.reazioni,d.mia);
 var li=q('.sc-lista-commenti');li.textContent='';if(!d.commenti.length)li.append(el('p','sc-vuoto','Nessun commento: scrivi il primo.'));
 function corpo(o){var p=el('p'),r=/@\[(\d+)\]/g,i=0,k;while((k=r.exec(o.testo))){p.append(o.testo.slice(i,k.index),el('span','sc-tag','@'+(o.tag[k[1]]||'?')));i=r.lastIndex}p.append(o.testo.slice(i));return p}
-function riga(o,sotto){var r=el('div','sc-commento'+(sotto?' sc-sotto':'')),t=el('div','sc-corpo');r.append(t);t.append(corpo(o));
+function riga(o,sotto){var r=el('div','sc-commento'+(sotto?' sc-sotto':''));r.dataset.id=o.id;var t=el('div','sc-corpo');r.append(t);t.append(corpo(o));
 var a=el('div','sc-azioni'),b=el('button','','Rispondi');a.append(el('strong','',o.nome),el('time','',o.data),b);b.type='button';b.onclick=function(){rispondi(o.id,o.nome)};
 if(o.mio){var z=el('button','','Elimina');z.type='button';z.onclick=function(){if(z.dataset.si)api('sc_elimina',{id:o.id});else{z.dataset.si=1;z.textContent='Tocca ancora per eliminare'}};a.append(z)}t.append(a);li.append(r)}
 d.commenti.forEach(function(o){if(o.padre)return;riga(o);d.commenti.forEach(function(p){if(p.padre===o.id)riga(p,true)})})}
@@ -66,9 +67,10 @@ t.forEach(function(u){var b=el('button','',u[1]);b.type='button';b.onpointerdown
 function alza(){campo.style.height='46px';campo.style.height=Math.min(campo.scrollHeight+2,130)+'px'}
 campo.addEventListener('input',alza);campo.addEventListener('input',suggerisci);campo.addEventListener('click',suggerisci);
 var vv=window.visualViewport;
-function adatta(){if(!v.open)return;var su=vv.height<window.innerHeight*.8&&document.activeElement===campo;v.classList.toggle('sc-tastiera',su);v.style.height=su?vv.height+'px':'';v.style.top=su?vv.offsetTop+'px':''}
+function adatta(){if(!v.open)return;var su=vv.height<window.innerHeight*.8&&document.activeElement===campo,prima=v.classList.contains('sc-tastiera');v.classList.toggle('sc-tastiera',su);v.style.height=su?vv.height+'px':'';v.style.top=su?vv.offsetTop+'px':'';if(su&&!prima){if(padre)vedi(padre);else v.scrollTop=v.scrollHeight}}
+function vedi(id){var r=q('.sc-commento[data-id="'+id+'"]');if(r)r.scrollIntoView({block:'center'})}
 if(vv){vv.addEventListener('resize',adatta);vv.addEventListener('scroll',adatta);campo.addEventListener('blur',function(){setTimeout(adatta,100)})}
 v.addEventListener('close',function(){v.classList.remove('sc-tastiera');v.style.height=v.style.top=''});
-q('form').onsubmit=function(e){e.preventDefault();var t=q('textarea'),b=q('form button[type=submit]');if(!t.value.trim())return;b.disabled=true;b.textContent='Invio…';avviso('');api('sc_commenta',{testo:t.value,padre:padre,tag:scelti.join(',')}).then(function(){t.value='';scelti=[];sug.hidden=true;rispondi(0);alza();avvisa()}).catch(function(){}).then(function(){b.disabled=false;b.textContent='Invia'})};
+q('form').onsubmit=function(e){e.preventDefault();var t=q('textarea'),b=q('form button[type=submit]');if(!t.value.trim())return;b.disabled=true;b.textContent='Invio…';avviso('');api('sc_commenta',{testo:t.value,padre:padre,tag:scelti.join(',')}).then(function(){t.value='';scelti=[];sug.hidden=true;rispondi(0);alza();avvisa();vedi(Math.max.apply(null,Array.from(v.querySelectorAll('.sc-commento')).map(function(r){return+r.dataset.id})))}).catch(function(){}).then(function(){b.disabled=false;b.textContent='Invia'})};
 var voluta=v.dataset.apri;if(voluta)l.forEach(function(a,i){if(a.dataset.f===voluta)apri(i)});
 })();
