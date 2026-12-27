@@ -66,7 +66,7 @@ function suggerisci(){var fin=campo.selectionStart,k=/(^|\s)@([^\s@]{0,30})$/.ex
 var t=membri.filter(function(u){return norma(u[1]).split(/\s+/).some(function(w){return w.indexOf(c)===0})});
 if(!t.length&&c==='')sug.append(el('span','sc-vuoto','Ancora nessuno da taggare: serve almeno un accesso al sito.'));
 t.forEach(function(u){var b=el('button','',u[1]);b.type='button';b.onpointerdown=function(e){e.preventDefault()};b.onclick=function(){var da=fin-k[2].length-1,s='@'+u[1]+' ';campo.value=campo.value.slice(0,da)+s+campo.value.slice(fin);campo.focus();campo.setSelectionRange(da+s.length,da+s.length);scelti.push(u[0]);sug.hidden=true};sug.append(b)});sug.hidden=!sug.childNodes.length}
-function alza(){campo.style.height='46px';campo.style.height=Math.min(campo.scrollHeight+2,130)+'px'}
+function alza(){campo.style.height='48px';campo.style.height=Math.min(campo.scrollHeight+2,130)+'px'}
 campo.addEventListener('input',alza);campo.addEventListener('input',suggerisci);campo.addEventListener('click',suggerisci);
 var vv=window.visualViewport;
 function adatta(){if(!v.open)return;var su=vv.height<window.innerHeight*.8&&document.activeElement===campo,prima=v.classList.contains('sc-tastiera');v.classList.toggle('sc-tastiera',su);v.style.height=su?vv.height+'px':'';v.style.top=su?vv.offsetTop+'px':'';if(su&&!prima){if(padre)vedi(padre);else v.scrollTop=v.scrollHeight}}

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.5
+ * Version: 4.6
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -200,7 +200,7 @@ function sc_album_visore($c, $t) {
         . '<button type="button" class="sc-succ" aria-label="Foto successiva"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3l7 7-7 7"/></svg></button></div></div>';
     if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div></div><p class="sc-chi"></p>'
         . '<div class="sc-commenti"><div class="sc-lista-commenti"></div><div class="sc-scrivi"><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
-        . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Scrivi un ricordo"></textarea><button type="submit">Invia</button></form></div></div>';
+        . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Commenta… (@ per taggare)"></textarea><button type="submit">Invia</button></form></div></div>';
     $h .= '</div>';
     return $h . '</dialog><script defer src="' . esc_url(add_query_arg('v', sc_versione(), plugins_url('visore.js', __FILE__))) . '"></script>';
 }

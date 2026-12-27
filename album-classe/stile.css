@@ -144,13 +144,12 @@ body:has(.sc-visore[open]) :is(.sc-home, .sc-piede, #header, #footer) { visibili
 .sc-visore .sc-azioni button:hover { color: #F5D76E; }
 .sc-visore .sc-nota { color: #F4A3A8; font-size: 16px; }
 .sc-visore .sc-a { align-self: flex-start; min-height: 40px; color: #F5D76E; font-size: 16px; }
-.sc-visore form { display: flex; align-items: flex-end; gap: 14px; margin: 4px 0 0; position: relative; padding-left: 26px; }
-.sc-visore form::before { content: ""; position: absolute; left: 0; bottom: 18px; width: 10px; height: 10px; border: solid #F4A3A8; border-width: 3px 3px 0 0; transform: rotate(45deg); }
-.sc-visore textarea { flex: 1; min-width: 0; min-height: 46px; height: 46px; resize: none; background: none; color: #F4F1E6; border: 0; border-radius: 0; padding: 9px 0; font: inherit; font-size: 17px; line-height: 1.6; box-shadow: none; }
-.sc-visore textarea::placeholder { color: #A9BBB1; opacity: 1; }
-.sc-visore textarea:focus { background: none; color: #F4F1E6; border: 0 !important; outline: none; box-shadow: none; }
-.sc-visore form button { min-height: 46px; color: #F5D76E; font-size: 17px; font-weight: 500; }
-.sc-visore form button:disabled { color: #A9BBB1; opacity: 1; }
+.sc-visore form { display: flex; align-items: flex-end; gap: 8px; margin: 6px 0 0; }
+.sc-visore textarea { flex: 1; min-width: 0; min-height: 48px; height: 48px; resize: none; background: #1A2E27; color: #F4F1E6; border: 1px solid #6F8A7E; border-radius: 4px; padding: 11px 12px; font: inherit; font-size: 16px; line-height: 1.5; box-shadow: none; }
+.sc-visore textarea::placeholder { color: #A9BBB1; opacity: 1; white-space: nowrap; }
+.sc-visore textarea:focus { background: #1A2E27; color: #F4F1E6; border-color: #F5D76E !important; outline: none; box-shadow: 0 0 0 1px #F5D76E; }
+.sc-visore form button { flex: none; height: 48px; padding: 0 18px; background: #F5D76E; color: #10201B; border-radius: 4px; font-size: 16px; font-weight: 500; }
+.sc-visore form button:disabled { background: #6F8A7E; color: #10201B; opacity: 1; }
 .sc-visore .sc-suggeriti { display: flex; gap: 18px; overflow-x: auto; flex: none; }
 .sc-visore .sc-suggeriti button { flex: none; min-height: 44px; color: #F5D76E; font-size: 18px; }
 .sc-visore .sc-suggeriti .sc-vuoto { font-size: 15px; font-weight: 400; }
