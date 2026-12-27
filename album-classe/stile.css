@@ -150,10 +150,20 @@ html:has(.sc-visore[open]) { overflow: hidden; }
 .sc-visore .sc-suggeriti button { flex: none; min-height: 44px; color: #F5D76E; font-size: 18px; }
 .sc-visore .sc-suggeriti .sc-vuoto { font-size: 15px; font-weight: 400; }
 
-/* Mentre si scrive: foto piccola, commenti e campo sopra la tastiera */
-.sc-visore.sc-tastiera .sc-palco { height: 28%; margin-top: 0; }
-.sc-visore.sc-tastiera :is(.sc-testa, .sc-barra, .sc-chi) { display: none; }
-.sc-visore.sc-tastiera .sc-lato { padding: 6px 24px; }
+/* Telefono: scorre tutta la pagina, il campo per scrivere resta in basso */
+.sc-visore .sc-scrivi { display: flex; flex-direction: column; flex: none; }
+@media (max-width: 899px) {
+.sc-visore[data-ajax]:not(.sc-tutta) { overflow-y: auto; overscroll-behavior: contain; }
+.sc-visore[data-ajax]:not(.sc-tutta) .sc-palco { height: min(calc(100vw / var(--r, 1.333)), 60dvh); touch-action: pan-y; }
+.sc-visore[data-ajax] .sc-x { position: fixed; background: #10201B; }
+.sc-visore[data-ajax] .sc-lato { flex: 1 0 auto; padding-bottom: 0; }
+.sc-visore .sc-commenti { flex: 1 0 auto; }
+.sc-visore .sc-lista-commenti { flex: 1 0 auto; overflow: visible; padding-bottom: 12px; }
+.sc-visore .sc-scrivi { position: sticky; bottom: 0; z-index: 1; margin: 0 -24px; padding: 4px 24px calc(8px + env(safe-area-inset-bottom)); background: #10201B; border-top: 1px solid #2C453C; }
+}
+
+/* Mentre si scrive */
+.sc-visore.sc-tastiera .sc-x { display: none; }
 
 @media (min-width: 900px) {
 .sc-visore[data-ajax][open] { flex-direction: row; }
