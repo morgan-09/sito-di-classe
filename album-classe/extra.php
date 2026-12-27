@@ -133,7 +133,7 @@ add_action('admin_menu', function () {
 <h2>Pagine</h2>
 <?php foreach (array('video' => 'Video', 'cene' => 'Cene', 'guestbook' => 'Guestbook') as $slug => $t) { $p = get_page_by_path($slug);
     echo '<p>' . $t . ': ' . ($p ? '<a href="' . esc_url(get_permalink($p)) . '">apri la pagina</a>' : 'non ancora creata') . '</p>'; } ?>
-<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_pagine"><?php wp_nonce_field('sc_pagine'); submit_button('Crea le pagine mancanti e aggiungile al menu', 'secondary'); ?></form>
+<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_pagine"><?php wp_nonce_field('sc_pagine'); submit_button('Crea le pagine mancanti e sistema il menu', 'secondary'); ?></form>
 <hr><h2 id="sc-album">Album</h2>
 <?php if (isset($_GET['album'])) echo '<div class="notice inline notice-success"><p>Album aggiornati.</p></div>'; ?>
 <p>Togli la spunta agli album da nascondere. Le foto restano nelle cartelle e puoi rimetterli quando vuoi.</p>
@@ -156,6 +156,13 @@ add_action('admin_post_sc_pagine', function () {
     foreach ($foto ? wp_get_nav_menus() : array() as $menu) {
         $voci = array_map('intval', wp_list_pluck((array) wp_get_nav_menu_items($menu->term_id), 'object_id'));
         if (!in_array($foto, $voci, true)) continue;
+        /* Home come prima voce, se non c'e gia */
+        $ci = false; $vecchie = (array) wp_get_nav_menu_items($menu->term_id);
+        foreach ($vecchie as $v) if (untrailingslashit($v->url) === untrailingslashit(home_url())) $ci = true;
+        if (!$ci) {
+            foreach ($vecchie as $v) wp_update_post(array('ID' => $v->ID, 'menu_order' => $v->menu_order + 1));
+            wp_update_nav_menu_item($menu->term_id, 0, array('menu-item-title' => 'Home', 'menu-item-url' => home_url('/'), 'menu-item-type' => 'custom', 'menu-item-status' => 'publish', 'menu-item-position' => 1));
+        }
         foreach (array('video', 'cene', 'guestbook') as $slug) {
             $p = get_page_by_path($slug);
             if ($p && !in_array((int) $p->ID, $voci, true)) wp_update_nav_menu_item($menu->term_id, 0, array('menu-item-object-id' => $p->ID, 'menu-item-object' => 'page', 'menu-item-type' => 'post_type', 'menu-item-status' => 'publish'));

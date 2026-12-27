@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.0
+ * Version: 4.2
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -10,6 +10,7 @@ require_once __DIR__ . "/extra.php";
 require_once __DIR__ . "/telegram.php";
 require_once __DIR__ . "/cene.php";
 require_once __DIR__ . "/protezione.php";
+require_once __DIR__ . "/miniature.php";
 require_once __DIR__ . "/aggiorna.php";
 
 /* Cartella delle foto, rispetto alla radice del sito */
@@ -49,23 +50,6 @@ function sc_album_tutti() {
         if (sc_album_foto($v)) $album[] = $v;
     }
     return $album;
-}
-
-/* Nome senza estensione e senza eventuale t_, _t, tn_, thumb_ */
-function sc_album_chiave($f) {
-    $n = strtolower(pathinfo($f, PATHINFO_FILENAME));
-    return preg_replace('/^(t|tn|thumb)[_-]|[_-](t|tn|thumb)$/', '', $n);
-}
-
-function sc_album_miniature($cartella) {
-    $mappa = array();
-    foreach (sc_album_foto($cartella . '_t') as $f) $mappa[sc_album_chiave($f)] = $f;
-    return $mappa;
-}
-
-function sc_album_mini_url($cartella, $file, $mappa) {
-    $k = sc_album_chiave($file);
-    return isset($mappa[$k]) ? sc_album_url($cartella . '_t', $mappa[$k]) : sc_album_url($cartella, $file);
 }
 
 function sc_album_anno($c) {
@@ -163,7 +147,7 @@ function sc_album_griglia($a) {
         $foto = sc_album_foto($c);
         $t = sc_album_titolo($c, $titoli);
         $h .= '<a class="sc-card sc-card-link" href="' . esc_url(add_query_arg('foto', rawurlencode($c), $base)) . '">'
-            . (sc_chiuso() ? '<figure class="sc-foto sc-lucchetto" aria-label="Visibile dopo l’accesso"></figure>' : '<figure class="sc-foto"><img loading="lazy" alt="" src="' . esc_url(sc_album_url($c, $foto[0])) . '"></figure>')
+            . (sc_chiuso() ? '<figure class="sc-foto sc-lucchetto" aria-label="Visibile dopo l’accesso"></figure>' : '<figure class="sc-foto"><img loading="lazy" alt="" src="' . esc_url(sc_mini_url($c, $foto[0])) . '"></figure>')
             . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto</p></a>';
     }
     return $h . '</div>' . ($totale > count($album) ? '<a class="sc-freccia sc-tutti" href="' . esc_url($base) . '">Tutti gli album (' . $totale . ')</a>' : '');
@@ -182,12 +166,11 @@ function sc_album_galleria($a) {
         return $h . '<h1>Tutti gli album</h1><p class="sc-motto">Scegli un ricordo.</p>' . sc_album_griglia($a) . '</div></div>';
     }
     $foto = sc_album_foto($c);
-    $mini = sc_album_miniature($c);
     $conti = sc_membro() ? sc_segnali($c) : array();
     $t = sc_album_titolo($c, $titoli);
     $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto">' . count($foto) . ' foto</p><div class="sc-miniature">';
     foreach ($foto as $i => $f) {
-        $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_album_mini_url($c, $f, $mini)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
+        $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_mini_url($c, $f)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
     $invito = sc_tg_pronto() && !sc_membro() ? sc_riquadro_accesso('Vuoi commentare? Entra con il tuo Telegram.') : '';
     return $h . '</div>' . $invito . '</div></div>' . sc_album_visore($c, $t);
@@ -215,7 +198,7 @@ function sc_album_visore($c, $t) {
         . '<div class="sc-lato"><div class="sc-testa"><h2' . (mb_strlen($t) > 11 ? ' class="sc-lungo"' : '') . '>' . esc_html($t) . '</h2><div class="sc-giro">'
         . '<button type="button" class="sc-prec" aria-label="Foto precedente"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3l-7 7 7 7"/></svg></button><span class="sc-conta"></span>'
         . '<button type="button" class="sc-succ" aria-label="Foto successiva"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3l7 7-7 7"/></svg></button></div></div>';
-    if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div><button type="button" class="sc-reagisci" aria-expanded="false">Reagisci</button></div><p class="sc-chi"></p>'
+    if ($soc) $h .= '<div class="sc-barra"><div class="sc-reazioni" role="group" aria-label="Reazioni">' . sc_tasti_reazione() . '</div></div><p class="sc-chi"></p>'
         . '<div class="sc-commenti"><div class="sc-lista-commenti"></div><p class="sc-nota" role="status"></p><button type="button" class="sc-a" hidden></button>'
         . '<div class="sc-suggeriti" role="group" aria-label="Chi vuoi taggare?" hidden></div><form><textarea rows="1" maxlength="1000" aria-label="Scrivi un commento" placeholder="Scrivi un ricordo"></textarea><button type="submit">Invia</button></form></div>';
     $h .= '</div>';
