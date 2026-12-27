@@ -1,9 +1,8 @@
 (function(){
 var v=document.querySelector('.sc-visore'),l=[].slice.call(document.querySelectorAll('.sc-miniature a')),g=v.querySelector('.sc-grande'),n=0,padre=0,giro=0,q=function(s){return v.querySelector(s)},soc=v.dataset.ajax;
 if(!v.showModal)return;
-function m(i){azzera();n=(i+l.length)%l.length;if(soc)scegli(false);g.src=l[n].href;g.alt=l[n].querySelector('img').alt;q('.sc-conta').textContent=(n+1)+' / '+l.length;if(soc){rispondi(0);q('.sc-lista-commenti').textContent='';reazioni({},'');api('sc_stato')}}
+function m(i){azzera();n=(i+l.length)%l.length;g.src=l[n].href;g.alt=l[n].querySelector('img').alt;q('.sc-conta').textContent=(n+1)+' / '+l.length;if(soc){rispondi(0);q('.sc-lista-commenti').textContent='';reazioni({},'');api('sc_stato')}}
 g.addEventListener('load',function(){if(g.naturalWidth)v.style.setProperty('--r',g.naturalWidth/g.naturalHeight)});
-function scegli(si){q('.sc-barra').classList.toggle('sc-scegli',si);q('.sc-reagisci').textContent=si?'Chiudi':'Reagisci';q('.sc-reagisci').setAttribute('aria-expanded',si)}
 function apri(i){m(i);if(!v.open)v.showModal()}
 l.forEach(function(a,i){a.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();apri(i)})});
 q('.sc-x').onclick=function(){if(pieno())tutta(false);else v.close()};q('.sc-prec').onclick=function(){m(n-1)};q('.sc-succ').onclick=function(){m(n+1)};
@@ -56,8 +55,7 @@ function riga(o,sotto){var r=el('div','sc-commento'+(sotto?' sc-sotto':'')),t=el
 var a=el('div','sc-azioni'),b=el('button','','Rispondi');a.append(el('strong','',o.nome),el('time','',o.data),b);b.type='button';b.onclick=function(){rispondi(o.id,o.nome)};
 if(o.mio){var z=el('button','','Elimina');z.type='button';z.onclick=function(){if(z.dataset.si)api('sc_elimina',{id:o.id});else{z.dataset.si=1;z.textContent='Tocca ancora per eliminare'}};a.append(z)}t.append(a);li.append(r)}
 d.commenti.forEach(function(o){if(o.padre)return;riga(o);d.commenti.forEach(function(p){if(p.padre===o.id)riga(p,true)})})}
-v.querySelectorAll('.sc-reazioni button').forEach(function(b){b.onclick=function(){scegli(false);api('sc_piace',{t:b.dataset.t}).then(avvisaTraPoco)}});
-q('.sc-reagisci').onclick=function(){scegli(!q('.sc-barra').classList.contains('sc-scegli'))};
+v.querySelectorAll('.sc-reazioni button').forEach(function(b){b.onclick=function(){api('sc_piace',{t:b.dataset.t}).then(avvisaTraPoco)}});
 q('.sc-a').onclick=function(){rispondi(0)};
 var campo=q('textarea'),sug=q('.sc-suggeriti'),membri=JSON.parse(v.dataset.membri||'[]'),scelti=[];
 function norma(t){return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
