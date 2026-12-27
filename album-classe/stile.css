@@ -93,7 +93,9 @@ body:has(.sc-home) #footer { color: #A9BBB1 !important; }
 .sc-visore { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #10201B; color: #F4F1E6; overflow: hidden; }
 .sc-visore[open] { display: flex; flex-direction: column; }
 .sc-visore::backdrop { background: #10201B; }
-html:has(.sc-visore[open]) { overflow: hidden; }
+html:has(.sc-visore[open]) { overflow: hidden; background: #10201B; }
+/* Alcuni browser (Telegram) mostrano la pagina dietro la loro barra: la nasconde mentre la foto e aperta */
+body:has(.sc-visore[open]) :is(.sc-home, .sc-piede, #header, #footer) { visibility: hidden; }
 .sc-visore [hidden] { display: none !important; }
 .sc-visore * { box-sizing: border-box; }
 .sc-visore p { margin: 0; }
@@ -128,23 +130,26 @@ html:has(.sc-visore[open]) { overflow: hidden; }
 
 .sc-visore .sc-commenti { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .sc-visore .sc-lista-commenti { flex: 1; overflow-y: auto; min-height: 60px; padding-top: 14px; }
-.sc-visore .sc-vuoto { color: #A9BBB1; font-size: 1.35rem; font-weight: 300; line-height: 1.35; padding: 8px 0; }
-.sc-visore .sc-commento { padding: 0 0 14px; }
-.sc-visore .sc-sotto { padding-left: 24px; }
-.sc-visore .sc-corpo p { font-size: 1.4rem; font-weight: 300; line-height: 1.32; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sc-visore .sc-sotto .sc-corpo p { font-size: 1.2rem; }
+.sc-visore .sc-vuoto { color: #A9BBB1; font-size: 17px; line-height: 1.4; padding: 8px 0; }
+/* Una riga separa i commenti; le risposte restano attaccate al loro, rientrate */
+.sc-visore .sc-commento { padding: 14px 0 4px; border-top: 1px solid #2C453C; }
+.sc-visore .sc-commento.sc-sotto { padding-top: 6px; margin-left: 24px; border-top: 0; }
+.sc-visore .sc-firma { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-bottom: 3px; }
+.sc-visore .sc-firma strong { font-size: 16px; font-weight: 500; color: #F4F1E6; }
+.sc-visore .sc-firma time { font-size: 14px; color: #A9BBB1; }
+.sc-visore .sc-corpo p { font-size: 17px; font-weight: 400; line-height: 1.42; color: #DDE3D8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc-visore .sc-tag { color: #F5D76E; }
-.sc-visore .sc-azioni { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; font-size: 15px; color: #A9BBB1; }
-.sc-visore .sc-azioni strong { font-weight: 500; color: #F4F1E6; }
-.sc-visore .sc-azioni button { min-height: 40px; color: #F5D76E; font-size: 15px; }
+.sc-visore .sc-azioni { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.sc-visore .sc-azioni button { min-height: 40px; color: #A9BBB1; font-size: 14px; }
+.sc-visore .sc-azioni button:hover { color: #F5D76E; }
 .sc-visore .sc-nota { color: #F4A3A8; font-size: 16px; }
 .sc-visore .sc-a { align-self: flex-start; min-height: 40px; color: #F5D76E; font-size: 16px; }
 .sc-visore form { display: flex; align-items: flex-end; gap: 14px; margin: 4px 0 0; position: relative; padding-left: 26px; }
 .sc-visore form::before { content: ""; position: absolute; left: 0; bottom: 18px; width: 10px; height: 10px; border: solid #F4A3A8; border-width: 3px 3px 0 0; transform: rotate(45deg); }
-.sc-visore textarea { flex: 1; min-width: 0; min-height: 46px; height: 46px; resize: none; background: none; color: #F4F1E6; border: 0; border-radius: 0; padding: 9px 0; font: inherit; font-size: 1.3rem; font-weight: 300; line-height: 1.35; box-shadow: none; }
+.sc-visore textarea { flex: 1; min-width: 0; min-height: 46px; height: 46px; resize: none; background: none; color: #F4F1E6; border: 0; border-radius: 0; padding: 9px 0; font: inherit; font-size: 17px; line-height: 1.6; box-shadow: none; }
 .sc-visore textarea::placeholder { color: #A9BBB1; opacity: 1; }
 .sc-visore textarea:focus { background: none; color: #F4F1E6; border: 0 !important; outline: none; box-shadow: none; }
-.sc-visore form button { min-height: 46px; color: #F5D76E; font-size: 18px; font-weight: 500; }
+.sc-visore form button { min-height: 46px; color: #F5D76E; font-size: 17px; font-weight: 500; }
 .sc-visore form button:disabled { color: #A9BBB1; opacity: 1; }
 .sc-visore .sc-suggeriti { display: flex; gap: 18px; overflow-x: auto; flex: none; }
 .sc-visore .sc-suggeriti button { flex: none; min-height: 44px; color: #F5D76E; font-size: 18px; }
@@ -155,7 +160,7 @@ html:has(.sc-visore[open]) { overflow: hidden; }
 @media (max-width: 899px) {
 .sc-visore[data-ajax]:not(.sc-tutta) { overflow-y: auto; overscroll-behavior: contain; }
 .sc-visore[data-ajax]:not(.sc-tutta) .sc-palco { height: min(calc(100vw / var(--r, 1.333)), 60dvh); touch-action: pan-y; }
-.sc-visore[data-ajax] .sc-x { position: fixed; background: #10201B; }
+.sc-visore[data-ajax] .sc-x { position: fixed; background: rgba(16,32,27,.85); border-radius: 50%; }
 .sc-visore[data-ajax] .sc-lato { flex: 1 0 auto; padding-bottom: 0; }
 .sc-visore .sc-commenti { flex: 1 0 auto; }
 .sc-visore .sc-lista-commenti { flex: 1 0 auto; overflow: visible; padding-bottom: 12px; }
