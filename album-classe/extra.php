@@ -134,13 +134,7 @@ add_action('admin_menu', function () {
 <?php foreach (array('video' => 'Video', 'cene' => 'Cene', 'guestbook' => 'Guestbook') as $slug => $t) { $p = get_page_by_path($slug);
     echo '<p>' . $t . ': ' . ($p ? '<a href="' . esc_url(get_permalink($p)) . '">apri la pagina</a>' : 'non ancora creata') . '</p>'; } ?>
 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_pagine"><?php wp_nonce_field('sc_pagine'); submit_button('Crea le pagine mancanti e sistema il menu', 'secondary'); ?></form>
-<hr><h2 id="sc-album">Album</h2>
-<?php if (isset($_GET['album'])) echo '<div class="notice inline notice-success"><p>Album aggiornati.</p></div>'; ?>
-<p>Togli la spunta agli album da nascondere. Le foto restano nelle cartelle e puoi rimetterli quando vuoi.</p>
-<form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><input type="hidden" name="action" value="sc_album_visibili"><?php wp_nonce_field('sc_album_visibili');
-$visti = sc_album_elenco();
-foreach (sc_album_tutti() as $c) echo '<p><label><input type="checkbox" name="visibili[]" value="' . md5($c) . '"' . checked(in_array($c, $visti, true), true, false) . '> ' . esc_html(sc_album_titolo($c)) . ' <span style="color:#646970">(' . esc_html($c) . ', ' . count(sc_album_foto($c)) . ' foto)</span></label></p>';
-submit_button('Salva gli album', 'primary', 'salva_album', false); ?></form>
+<?php sc_album_impostazioni(); ?>
 <?php sc_tg_impostazioni(); ?>
 </div><?php });
 });
@@ -265,15 +259,6 @@ area.value=(area.value.trim()+'\n'+r.join('\n')).trim();dire('Salvo…');HTMLFor
 })();
 </script>
 <?php }
-
-add_action('admin_post_sc_album_visibili', function () {
-    if (!current_user_can('manage_options')) wp_die('Non consentito');
-    check_admin_referer('sc_album_visibili');
-    $si = isset($_POST['visibili']) && is_array($_POST['visibili']) ? array_filter($_POST['visibili'], 'is_string') : array();
-    update_option('sc_nascosti', array_values(array_diff(array_map('md5', sc_album_tutti()), $si)));
-    wp_safe_redirect(admin_url('options-general.php?page=sito-di-classe&album=ok#sc-album'));
-    exit;
-});
 
 /* ---------- Collegamenti alle pagine nel pie di pagina ---------- */
 

@@ -46,7 +46,10 @@ body:has(.sc-home) #footer { color: #A9BBB1 !important; }
 .sc-home .sc-card-link { display: block; color: #A9BBB1; text-decoration: none; }
 .sc-home .sc-griglia .sc-card-link:is(:hover, :focus-visible) h3 { color: #F5D76E; }
 .sc-home .sc-griglia .sc-card-link:focus-visible { outline: 2px solid #F5D76E; outline-offset: 6px; }
-.sc-home .sc-tutti { margin-top: 40px; }
+.sc-home .sc-tasto.sc-tutti { display: flex; align-items: center; justify-content: center; min-height: 60px; margin-top: 44px; padding: 14px 24px; font-size: 1.2rem; text-align: center; }
+.sc-home .sc-tasto.sc-tutti:is(:hover, :focus-visible) { background: #F4F1E6; color: #10201B; }
+@media (min-width: 700px) { .sc-home .sc-tasto.sc-tutti { display: inline-flex; min-width: 320px; } }
+.sc-home .sc-solo { margin-left: 12px; color: #F4A3A8; }
 @media (min-width: 700px) {
 .sc-home .sc-griglia { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 60px 28px; margin-right: 0; }
 .sc-home .sc-griglia h3 { font-size: 2.6rem; }

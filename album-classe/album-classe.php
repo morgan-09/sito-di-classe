@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.6
+ * Version: 4.7
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -11,6 +11,7 @@ require_once __DIR__ . "/telegram.php";
 require_once __DIR__ . "/cene.php";
 require_once __DIR__ . "/protezione.php";
 require_once __DIR__ . "/miniature.php";
+require_once __DIR__ . "/riservati.php";
 require_once __DIR__ . "/aggiorna.php";
 
 /* Cartella delle foto, rispetto alla radice del sito */
@@ -35,7 +36,8 @@ function sc_album_foto($cartella) {
 /* Album = ogni cartella con foto, escluse le _t che hanno la cartella principale */
 function sc_album_elenco() {
     $via = array_map('strval', (array) get_option('sc_nascosti', array()));
-    return array_values(array_filter(sc_album_tutti(), function ($c) use ($via) { return !in_array(md5($c), $via, true); }));
+    $mio = sc_proprietario();
+    return array_values(array_filter(sc_album_tutti(), function ($c) use ($via, $mio) { return !in_array(md5($c), $via, true) && ($mio || !sc_riservato($c)); }));
 }
 
 function sc_album_tutti() {
@@ -148,9 +150,9 @@ function sc_album_griglia($a) {
         $t = sc_album_titolo($c, $titoli);
         $h .= '<a class="sc-card sc-card-link" href="' . esc_url(add_query_arg('foto', rawurlencode($c), $base)) . '">'
             . (sc_chiuso() ? '<figure class="sc-foto sc-lucchetto" aria-label="Visibile dopo l’accesso"></figure>' : '<figure class="sc-foto"><img loading="lazy" alt="" src="' . esc_url(sc_mini_url($c, $foto[0])) . '"></figure>')
-            . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto</p></a>';
+            . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p></a>';
     }
-    return $h . '</div>' . ($totale > count($album) ? '<a class="sc-freccia sc-tutti" href="' . esc_url($base) . '">Tutti gli album (' . $totale . ')</a>' : '');
+    return $h . '</div>' . ($totale > count($album) ? '<a class="sc-tasto sc-tutti" href="' . esc_url($base) . '">Guarda tutti i ' . $totale . ' album</a>' : '');
 }
 /* In home bastano i primi tre: per vederli tutti c'è il link */
 add_shortcode('sc_album', function ($a) { return sc_album_griglia((is_array($a) ? $a : array()) + array('mostra' => 3)); });
@@ -168,7 +170,7 @@ function sc_album_galleria($a) {
     $foto = sc_album_foto($c);
     $conti = sc_membro() ? sc_segnali($c) : array();
     $t = sc_album_titolo($c, $titoli);
-    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto">' . count($foto) . ' foto</p><div class="sc-miniature">';
+    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p><div class="sc-miniature">';
     foreach ($foto as $i => $f) {
         $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_mini_url($c, $f)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
@@ -192,7 +194,7 @@ function sc_tasti_reazione() {
 function sc_album_visore($c, $t) {
     $soc = sc_membro();
     $n = isset($_GET['n']) && is_string($_GET['n']) ? wp_unslash($_GET['n']) : '';
-    $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') . ' data-membri="' . esc_attr(wp_json_encode(sc_elenco_tag())) . '"' : '') . '>'
+    $h = '<dialog class="sc-visore" aria-label="Foto ingrandita"' . ($soc ? ' data-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-n="' . esc_attr(wp_create_nonce('sc_foto')) . '"' . ($n !== '' ? ' data-apri="' . esc_attr($c . '/' . $n) . '"' : '') . ' data-membri="' . esc_attr(wp_json_encode(sc_riservato($c) ? array() : sc_elenco_tag())) . '"' : '') . '>'
         . '<button type="button" class="sc-x" aria-label="Chiudi"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg></button>'
         . '<div class="sc-palco"><img class="sc-grande" alt=""><span class="sc-aiuto sc-via">Allarga con due dita o tocca due volte</span></div>'
         . '<div class="sc-lato"><div class="sc-testa"><h2' . (mb_strlen($t) > 11 ? ' class="sc-lungo"' : '') . '>' . esc_html($t) . '</h2><div class="sc-giro">'

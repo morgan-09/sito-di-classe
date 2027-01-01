@@ -400,7 +400,7 @@ add_action('wp_ajax_sc_piace', function () {
     $d = array('foto' => $f, 'utente' => get_current_user_id());
     /* Stessa reazione: la toglie. Un'altra: la sostituisce. */
     if (!$wpdb->delete(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'))) $wpdb->replace(sc_tab('piace'), $d + array('tipo' => $t), array('%s', '%d', '%s'));
-    if (sc_topic()) {
+    if (sc_topic() && !sc_riservato(strtok($f, '/'))) {
         $k = 'sc_codar_' . $d['utente'];
         $coda = get_transient($k);
         $coda = is_array($coda) ? $coda : array();
@@ -446,6 +446,9 @@ add_action('wp_ajax_sc_commenta', function () {
     set_transient('sc_freno_' . $io, 1, 3);
     if (!$wpdb->insert(sc_tab('commenti'), array('foto' => $f, 'utente' => $io, 'risposta_a' => $radice, 'testo' => sc_cod_emoji($testo), 'creato' => current_time('mysql', true)), array('%s', '%d', '%d', '%s', '%s'))) wp_send_json_error('errore', 500);
 
+    /* Album riservato: nessun avviso, ne nel gruppo ne in privato */
+    if (sc_riservato(strtok($f, '/'))) wp_send_json_success(sc_stato_foto($f));
+
     /* Chi avvisare: chi ha gia commentato la foto, piu gli amministratori collegati */
     $ids = array_map('intval', $wpdb->get_col($wpdb->prepare('SELECT DISTINCT utente FROM ' . sc_tab('commenti') . ' WHERE foto=%s', $f)));
     $ids = array_unique(array_merge($ids, $taggati, array_map('intval', get_users(array('role' => 'administrator', 'fields' => 'ID')))));
@@ -482,6 +485,7 @@ function sc_avvisa_reazioni($io, $nome) {
     $tutte = sc_reazioni();
     $gruppo = get_option('sc_tg_gruppo');
     foreach ($album as $c => $foto) {
+        if (sc_riservato($c)) continue;
         $k = 'sc_reaz_' . $io . '_' . md5($c);
         $m = get_transient($k);
         if (!is_array($m) || $m['topic'] !== $topic || $m['da'] < time() - 30 * MINUTE_IN_SECONDS) $m = array('id' => 0, 'da' => time(), 'topic' => $topic, 'foto' => array());
@@ -525,6 +529,7 @@ add_action('wp_ajax_sc_avvisa', function () {
     $frase = array("💬 $nome ha commentato una foto di ", "💬 $nome ha risposto al tuo commento su una foto di ", "👉 $nome ti ha taggato in una foto di ");
     sc_avvisa_reazioni($io, $nome);
     if (is_array($coda)) foreach ($coda as $c) {
+        if (sc_riservato(strtok($c['foto'], '/'))) continue;
         $testo = mb_substr(sc_tag_in_nomi(sc_dec_emoji($c['testo'])), 0, 300);
         $t = sc_topic();
         if ($t) {
@@ -583,7 +588,8 @@ add_action('sc_riepilogo', function () {
     $r = $wpdb->get_results($wpdb->prepare('SELECT id, foto FROM ' . sc_tab('commenti') . ' WHERE id > %d AND creato > %s', $da, gmdate('Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS)));
     if (!$r) return;
     $a = array();
-    foreach ($r as $x) { $t = sc_album_titolo(strtok($x->foto, '/')); $a[$t] = (isset($a[$t]) ? $a[$t] : 0) + 1; $da = max($da, (int) $x->id); }
+    foreach ($r as $x) { $da = max($da, (int) $x->id); if (sc_riservato(strtok($x->foto, '/'))) continue; $t = sc_album_titolo(strtok($x->foto, '/')); $a[$t] = (isset($a[$t]) ? $a[$t] : 0) + 1; $da = max($da, (int) $x->id); }
+    if (!$a) return;
     arsort($a);
     $righe = '';
     foreach ($a as $t => $q) $righe .= "\n• $t: $q";
