@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.8
+ * Version: 4.9
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -104,6 +104,9 @@ function sc_album_leggi_titoli($s) {
     return $r;
 }
 
+/* "Piero Pelù, 22 settembre 2006": giorno e mese restano sulla stessa riga */
+function sc_nome_album($t) { return preg_replace('/, (\d{1,2}) /u', ', $1&nbsp;', esc_html($t)); }
+
 function sc_album_avviso() {
     return current_user_can('manage_options')
         ? '<p>Nessun album trovato. Cartella cercata: <code>' . esc_html(sc_album_base()) . '</code></p>'
@@ -150,7 +153,7 @@ function sc_album_griglia($a) {
         $t = sc_album_titolo($c, $titoli);
         $h .= '<a class="sc-card sc-card-link" href="' . esc_url(add_query_arg('foto', rawurlencode($c), $base)) . '">'
             . (sc_chiuso() ? '<figure class="sc-foto sc-lucchetto" aria-label="Visibile dopo l’accesso"></figure>' : '<figure class="sc-foto"><img loading="lazy" alt="" src="' . esc_url(sc_mini_url($c, $foto[0])) . '"></figure>')
-            . '<h3>' . esc_html($t) . '</h3><p class="sc-data">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p></a>';
+            . '<h3>' . sc_nome_album($t) . '</h3><p class="sc-data">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p></a>';
     }
     return $h . '</div>' . ($totale > count($album) ? '<a class="sc-tasto sc-tutti" href="' . esc_url($base) . '">Guarda tutti i ' . $totale . ' album</a>' : '');
 }
@@ -170,7 +173,7 @@ function sc_album_galleria($a) {
     $foto = sc_album_foto($c);
     $conti = sc_membro() ? sc_segnali($c) : array();
     $t = sc_album_titolo($c, $titoli);
-    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto sc-conto">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p><div class="sc-miniature">';
+    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1 class="sc-nome-album">' . sc_nome_album($t) . '</h1><p class="sc-motto sc-conto">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p><div class="sc-miniature">';
     foreach ($foto as $i => $f) {
         $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_mini_url($c, $f)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
@@ -212,7 +215,7 @@ function sc_album_visore($c, $t) {
 function sc_caratteri() {
     $h = '';
     foreach (array('SC Testo' => '109%', 'SC Etichette' => '93%') as $nome => $misura) foreach (array(400, 500) as $w) $h .= "@font-face{font-family:'$nome';font-weight:$w;font-display:swap;size-adjust:$misura;src:url(" . esc_url(plugins_url("barlow-$w.woff2", __FILE__)) . ") format('woff2')}";
-    return $h;
+    return $h . "@font-face{font-family:'SC Album';font-weight:800;font-display:swap;src:url(" . esc_url(plugins_url('barlow-800.woff2', __FILE__)) . ") format('woff2')}";
 }
 
 add_action('wp_head', function () { echo '<style id="sc-stile">' . sc_caratteri() . file_get_contents(__DIR__ . '/stile.css') . '</style>'; }, 99);

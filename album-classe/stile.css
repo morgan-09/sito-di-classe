@@ -301,3 +301,11 @@ body:has(.sc-home) #footer [data-id="copyright"] { text-align: left; }
 .sc-piede a, .sc-visore :is(form button, .sc-azioni button), .sc-visore textarea::placeholder {
 font-family: 'SC Etichette', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; }
 .sc-home :is(.sc-tasto, .wp-block-button__link, .sc-accesso button, .sc-modulo button), .sc-visore form button { font-weight: 500; }
+
+/* Nomi degli album: Barlow pesante e maiuscolo. Gli altri titoli tengono il carattere del tema */
+.sc-home .sc-griglia h3, .sc-home h1.sc-nome-album, .sc-visore h2 { font-family: 'SC Album', 'SC Testo', system-ui, sans-serif; font-weight: 800; text-transform: uppercase; letter-spacing: 0; line-height: 1.02; }
+.sc-home .sc-griglia h3 { font-size: clamp(2rem, 10.2vw, 2.6rem); }
+.sc-home.sc-pagina h1.sc-nome-album { font-size: clamp(2rem, 10.2vw, 4.6rem); }
+.sc-visore h2 { font-size: clamp(1.5rem, 7.4vw, 2.2rem); }
+.sc-visore h2.sc-lungo { font-size: 1.4rem; }
+@media (min-width: 700px) { .sc-home .sc-griglia h3 { font-size: 2.2rem; } }
