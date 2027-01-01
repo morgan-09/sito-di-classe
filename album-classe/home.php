@@ -1,7 +1,7 @@
 <?php
 if (!defined('ABSPATH')) exit;
 
-/* Home: aggiunge da sola le scorciatoie in alto e le sezioni Video e Cene, senza toccare la pagina salvata in WordPress */
+/* Home: toglie il pulsante in alto e aggiunge da sola le sezioni Video e Cene, senza toccare la pagina salvata in WordPress */
 
 function sc_pagina_url($slug) {
     $p = get_page_by_path($slug);
@@ -39,9 +39,7 @@ add_filter('render_block', function ($html, $blocco) {
     if (($alto && $sezioni) || is_admin() || !is_front_page() || empty($blocco['blockName'])) return $html;
     if (!$alto && $blocco['blockName'] === 'core/buttons' && strpos($html, '#album') !== false) {
         $alto = true;
-        $l = '';
-        foreach (array('video' => 'Video', 'cene' => 'Cene') as $slug => $t) { $u = sc_pagina_url($slug); if ($u !== '') $l .= '<a href="' . esc_url($u) . '">' . $t . '</a>'; }
-        return $html . ($l !== '' ? '<div class="sc-scorciatoie">' . $l . '</div>' : '');
+        return ''; /* niente pulsanti in cima: gli album iniziano subito sotto */
     }
     $classe = isset($blocco['attrs']['className']) ? ' ' . $blocco['attrs']['className'] . ' ' : '';
     if (!$sezioni && $blocco['blockName'] === 'core/group' && (strpos($classe, ' sc-frase ') !== false || strpos($classe, ' sc-chiusura ') !== false)) {
