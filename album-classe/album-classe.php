@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.9
+ * Version: 5.0
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -12,6 +12,7 @@ require_once __DIR__ . "/cene.php";
 require_once __DIR__ . "/protezione.php";
 require_once __DIR__ . "/miniature.php";
 require_once __DIR__ . "/riservati.php";
+require_once __DIR__ . "/home.php";
 require_once __DIR__ . "/aggiorna.php";
 
 /* Cartella delle foto, rispetto alla radice del sito */
