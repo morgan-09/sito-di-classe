@@ -12,9 +12,14 @@ function sc_scrivi_blocco($chiave) {
 }
 
 function sc_prova_foto($cookie) {
-    foreach (sc_album_tutti() as $c) {
-        $f = sc_album_foto($c);
-        $x = wp_remote_get(add_query_arg('prova', wp_rand(), sc_album_url($c, $f[0])), array('timeout' => 10, 'redirection' => 0, 'limit_response_size' => 2048, 'headers' => $cookie === '' ? array() : array('Cookie' => 'sc_chiave=' . $cookie)));
+    foreach (sc_album_tutti() as $c) if (!sc_riservato($c)) return sc_prova_album($c, $cookie === '' ? '' : 'sc_chiave=' . $cookie);
+    return 0;
+}
+
+function sc_prova_album($c, $cookie) {
+    $f = sc_album_foto($c);
+    if ($f) {
+        $x = wp_remote_get(add_query_arg('prova', wp_rand(), sc_album_url($c, $f[0])), array('timeout' => 10, 'redirection' => 0, 'limit_response_size' => 2048, 'headers' => $cookie === '' ? array() : array('Cookie' => $cookie)));
         return is_wp_error($x) ? 0 : (int) wp_remote_retrieve_response_code($x);
     }
     return 0;
@@ -23,8 +28,8 @@ function sc_prova_foto($cookie) {
 function sc_togli_blocco() { sc_scrivi_blocco(''); delete_option('sc_chiave'); }
 
 /* Il cookie si da ai membri mentre si apre la pagina, prima che il browser chieda le foto */
-function sc_cookie_chiave($v, $scade) {
-    if (!headers_sent()) setcookie('sc_chiave', $v, array('expires' => $scade, 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax'));
+function sc_cookie_chiave($v, $scade, $nome = 'sc_chiave') {
+    if (!headers_sent()) setcookie($nome, $v, array('expires' => $scade, 'path' => '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax'));
 }
 add_action('template_redirect', function () {
     $k = get_option('sc_chiave', '');
