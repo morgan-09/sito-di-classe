@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Album di classe
  * Description: Mostra come album le cartelle di foto gia presenti in _OLD/photos, usando le miniature delle cartelle con _t finale. Non modifica e non cancella le foto.
- * Version: 4.7
+ * Version: 4.8
  * Update URI: https://github.com/morgan-09/sito-di-classe
  */
 if (!defined('ABSPATH')) exit;
@@ -170,7 +170,7 @@ function sc_album_galleria($a) {
     $foto = sc_album_foto($c);
     $conti = sc_membro() ? sc_segnali($c) : array();
     $t = sc_album_titolo($c, $titoli);
-    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p><div class="sc-miniature">';
+    $h .= '<p class="sc-link"><a href="' . esc_url(get_permalink()) . '">← Tutti gli album</a></p><h1>' . esc_html($t) . '</h1><p class="sc-motto sc-conto">' . count($foto) . ' foto' . (sc_riservato($c) ? '<span class="sc-solo">Solo per te</span>' : '') . '</p><div class="sc-miniature">';
     foreach ($foto as $i => $f) {
         $h .= '<a data-f="' . esc_attr($c . '/' . $f) . '" href="' . esc_url(sc_album_url($c, $f)) . '"><img loading="lazy" alt="' . esc_attr($t . ', foto ' . ($i + 1)) . '" src="' . esc_url(sc_mini_url($c, $f)) . '">' . (isset($conti[$c . '/' . $f]) ? $conti[$c . '/' . $f] : '') . '</a>';
     }
@@ -207,10 +207,11 @@ function sc_album_visore($c, $t) {
     return $h . '</dialog><script defer src="' . esc_url(add_query_arg('v', sc_versione(), plugins_url('visore.js', __FILE__))) . '"></script>';
 }
 
-/* Albert Sans (licenza OFL) sta nel plugin: nessuna richiesta a Google Fonts */
+/* Barlow Semi Condensed (licenza OFL) sta nel plugin: nessuna richiesta a Google Fonts.
+   Due misure dello stesso carattere: SC Testo per leggere, SC Etichette per le scritte in maiuscolo, che a parità di corpo sembrerebbero più grandi */
 function sc_caratteri() {
     $h = '';
-    foreach (array(300, 400, 500) as $w) $h .= "@font-face{font-family:'Albert Sans SC';font-weight:$w;font-display:swap;src:url(" . esc_url(plugins_url("albert-$w.woff2", __FILE__)) . ") format('woff2')}";
+    foreach (array('SC Testo' => '109%', 'SC Etichette' => '93%') as $nome => $misura) foreach (array(400, 500) as $w) $h .= "@font-face{font-family:'$nome';font-weight:$w;font-display:swap;size-adjust:$misura;src:url(" . esc_url(plugins_url("barlow-$w.woff2", __FILE__)) . ") format('woff2')}";
     return $h;
 }
 

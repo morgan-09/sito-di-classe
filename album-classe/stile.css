@@ -11,7 +11,7 @@ body:has(.sc-home) #footer { color: #A9BBB1 !important; }
 
 .sc-home { background: #10201B; color: #A9BBB1; padding: 0 24px 40px; overflow: hidden; }
 .sc-home * { box-sizing: border-box; }
-.sc-home, .sc-visore, .sc-piede { font-family: 'Albert Sans SC', system-ui, sans-serif; }
+.sc-home, .sc-visore, .sc-piede { font-family: 'SC Testo', system-ui, sans-serif; }
 .sc-home .wp-block-group, .sc-home figure, .sc-home p,
 .sc-home h1, .sc-home h2, .sc-home h3, .sc-home blockquote { margin: 0; }
 .sc-home h1, .sc-home h2, .sc-home h3 { color: #F4F1E6; font-weight: 700; letter-spacing: -0.025em; text-align: left; text-wrap: balance; overflow-wrap: break-word; }
@@ -292,5 +292,12 @@ body:has(.sc-guestbook) :is(#comments, .ct-comments, .ct-comments-container) { d
 .sc-home .sc-modulo button:disabled { background: #6F8A7E !important; color: #10201B !important; opacity: 1; }
 
 /* Stesso carattere dei testi anche nel menu e nel copyright */
-body:has(.sc-home) :is(#footer [data-id="copyright"], #header [data-id="menu"] a) { font-family: 'Albert Sans SC', system-ui, sans-serif; }
+body:has(.sc-home) :is(#footer [data-id="copyright"], #header [data-id="menu"] a) { font-family: 'SC Testo', system-ui, sans-serif; }
 body:has(.sc-home) #footer [data-id="copyright"] { text-align: left; }
+
+/* Pulsanti ed etichette in maiuscolo; nomi, commenti e testi restano normali */
+.sc-home :is(.wp-block-button__link, .sc-freccia, .sc-tasto, .sc-conto, .sc-solo, .sc-accesso button, .sc-modulo button),
+.sc-home .sc-griglia .sc-data, .sc-home .sc-link a, .sc-home.sc-cene :is(button, summary),
+.sc-piede a, .sc-visore :is(form button, .sc-azioni button), .sc-visore textarea::placeholder {
+font-family: 'SC Etichette', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; }
+.sc-home :is(.sc-tasto, .wp-block-button__link, .sc-accesso button, .sc-modulo button), .sc-visore form button { font-weight: 500; }
