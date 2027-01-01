@@ -45,10 +45,13 @@ add_shortcode('sc_video', function () {
     $v = sc_video_elenco();
     $h = '<div class="sc-home sc-pagina alignfull"><div class="sc-sezione"><h1>Video</h1><p class="sc-motto">Premi play e torna indietro.</p>';
     if (!$v) return $h . '<p>' . (current_user_can('manage_options') ? 'Aggiungi i link in Impostazioni → Sito di classe.' : 'Video in arrivo.') . '</p></div></div>';
+    /* Dalla home si arriva gia sul video scelto */
+    $k = isset($_GET['video']) && is_string($_GET['video']) ? array_search($_GET['video'], array_column($v, 'id'), true) : false;
+    $k = $k === false ? 0 : $k;
     $mini = function ($id) { return 'https://i.ytimg.com/vi/' . $id . '/hqdefault.jpg'; };
-    $h .= '<div class="sc-player" data-id="' . esc_attr($v[0]['id']) . '"><img alt="" src="' . esc_url($mini($v[0]['id'])) . '"><button type="button" class="sc-avvia" aria-label="Riproduci"><span aria-hidden="true">▶&#xFE0E;</span></button></div>'
-        . '<p class="sc-titolo-video" aria-live="polite">' . esc_html($v[0]['titolo']) . '</p><div class="sc-video-lista">';
-    foreach ($v as $i => $x) $h .= '<button type="button" aria-pressed="' . ($i ? 'false' : 'true') . '" data-id="' . esc_attr($x['id']) . '"><img loading="lazy" alt="" src="' . esc_url($mini($x['id'])) . '"><span>' . esc_html($x['titolo']) . '</span></button>';
+    $h .= '<div class="sc-player" data-id="' . esc_attr($v[$k]['id']) . '"><img alt="" src="' . esc_url($mini($v[$k]['id'])) . '"><button type="button" class="sc-avvia" aria-label="Riproduci"><span aria-hidden="true">▶&#xFE0E;</span></button></div>'
+        . '<p class="sc-titolo-video" aria-live="polite">' . esc_html($v[$k]['titolo']) . '</p><div class="sc-video-lista">';
+    foreach ($v as $i => $x) $h .= '<button type="button" aria-pressed="' . ($i !== $k ? 'false' : 'true') . '" data-id="' . esc_attr($x['id']) . '"><img loading="lazy" alt="" src="' . esc_url($mini($x['id'])) . '"><span>' . esc_html($x['titolo']) . '</span></button>';
     return $h . '</div></div></div>' . <<<'HTML'
 <script>
 (function(){var p=document.querySelector('.sc-player'),l=[].slice.call(document.querySelectorAll('.sc-video-lista button')),t=document.querySelector('.sc-titolo-video');
