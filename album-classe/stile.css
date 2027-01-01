@@ -290,7 +290,7 @@ body:has(.sc-home) :is(#footer [data-id="copyright"], #header [data-id="menu"] a
 body:has(.sc-home) #footer [data-id="copyright"] { text-align: left; }
 
 /* Pulsanti ed etichette in maiuscolo; nomi, commenti e testi restano normali */
-.sc-home :is(.wp-block-button__link, .sc-scorciatoie a, .sc-tasto, .sc-conto, .sc-solo, .sc-accesso button, .sc-modulo button),
+.sc-home :is(.wp-block-button__link, .sc-tasto, .sc-conto, .sc-solo, .sc-accesso button, .sc-modulo button),
 .sc-home .sc-griglia .sc-data, .sc-home .sc-link a, .sc-home.sc-cene :is(button, summary),
 .sc-piede a, .sc-visore :is(form button, .sc-azioni button), .sc-visore textarea::placeholder {
 font-family: 'SC Etichette', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; }
@@ -308,11 +308,7 @@ font-family: 'SC Etichette', system-ui, sans-serif; text-transform: uppercase; l
 .sc-home .wp-block-button__link { width: 100%; margin: 0; border: 0; border-radius: 4px; background: #F5D76E; color: #10201B; text-decoration: none; }
 .sc-home .wp-block-button { width: 100%; margin: 0; }
 .sc-home .wp-block-buttons { margin-top: 36px; }
-.sc-home .sc-scorciatoie { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }
-.sc-home .sc-scorciatoie a { display: flex; align-items: center; justify-content: center; min-height: 56px; border: 1px solid #6F8A7E; border-radius: 4px; color: #F4F1E6; font-size: 1.15rem; font-weight: 500; text-decoration: none; }
-.sc-home .sc-scorciatoie a:is(:hover, :focus-visible) { border-color: #F5D76E; color: #F5D76E; }
-@media (min-width: 700px) { .sc-home .sc-scorciatoie { max-width: 320px; } .sc-home .wp-block-button { width: auto; } }
-
+@media (min-width: 700px) { 
 /* Home: video */
 .sc-home .sc-tris { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; }
 .sc-home .sc-tris a { color: #F4F1E6; text-decoration: none; }
